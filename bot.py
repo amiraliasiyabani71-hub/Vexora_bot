@@ -5,6 +5,9 @@ import random
 import string
 import sqlite3
 import datetime
+import threading
+from flask import Flask
+import os
 
 # ==========================================
 TOKEN = "9090596342:AAEMZ0Dzw1voSoWSTrK71-xSBN0mLwbY-Vc" 
@@ -39,6 +42,7 @@ def db_fetchall(query, params=()):
     conn.close()
     return result
 
+# --- ساخت جداول ---
 conn = sqlite3.connect('vexora.db')
 cursor = conn.cursor()
 cursor.execute('''
@@ -514,7 +518,6 @@ async def admin_panel_actions(update: Update, context: ContextTypes.DEFAULT_TYPE
         await query.edit_message_text("🔍 لطفاً آیدی عددی یا یوزرنیم (با @) کاربر را بفرستید:")
         context.bot_data['admin_searching'] = True
 
-# --- یادآوری انقضا ---
 async def check_expiry(context: ContextTypes.DEFAULT_TYPE):
     today = datetime.datetime.now().date()
     three_days_later = today + datetime.timedelta(days=3)
@@ -687,6 +690,19 @@ async def reply_ticket_callback(update: Update, context: ContextTypes.DEFAULT_TY
     await query.edit_message_reply_markup(reply_markup=None)
     await context.bot.send_message(chat_id=update.effective_user.id, text="👇 حالا پاسخ خود را برای کاربر بنویسید:")
 
+# --- بخش Flask برای Render ---
+app_flask = Flask(__name__)
+
+@app_flask.route('/')
+def health_check():
+    return "Bot is running!", 200
+
+def run_flask():
+    port = int(os.environ.get("PORT", 8080))
+    app_flask.run(host='0.0.0.0', port=port)
+
+threading.Thread(target=run_flask, daemon=True).start()
+
 def main():
     proxied_request = HTTPXRequest(proxy=PROXY_URL) if PROXY_URL else HTTPXRequest()
     app = ApplicationBuilder().token(TOKEN).request(proxied_request).build()
@@ -708,7 +724,6 @@ def main():
     app.add_handler(MessageHandler(filters.PHOTO, handle_receipt))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
 
-    # زمان‌بندی برای یادآوری انقضا (هر 24 ساعت)
     app.job_queue.run_repeating(check_expiry, interval=86400, first=10)
 
     print("بات با موفقیت روشن شد!")
