@@ -268,7 +268,10 @@ async def plan_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def handle_username(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    if query.data == "auto_username":
+    
+    if query.data == "wallet_back":
+        await start(update, context)
+    elif query.data == "auto_username":
         base_name = update.effective_user.username or "vexora_user"
         random_suffix = ''.join(random.choices(string.digits, k=3))
         context.user_data['username'] = f"{base_name}_{random_suffix}"
@@ -689,6 +692,22 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except:
             await update.message.reply_text("❌ لطفاً فقط عدد وارد کنید (مثلاً 50000).")
         return
+    if is_admin and context.bot_data.get('wallet_action') and context.bot_data.get('wallet_amount_user'):
+        try:
+            amount = int(text.replace(",", ""))
+            user_id = context.bot_data['wallet_amount_user']
+            action = context.bot_data['wallet_action']
+            if action == 'add':
+                db_execute("UPDATE users SET balance = balance + %s WHERE user_id = %s", (amount, user_id))
+                await update.message.reply_text(f"✅ مبلغ {amount:,} تومان به کیف پول کاربر اضافه شد.")
+            elif action == 'sub':
+                db_execute("UPDATE users SET balance = balance - %s WHERE user_id = %s", (amount, user_id))
+                await update.message.reply_text(f"✅ مبلغ {amount:,} تومان از کیف پول کاربر کم شد.")
+            context.bot_data['wallet_action'] = None
+            context.bot_data['wallet_amount_user'] = None
+        except:
+            await update.message.reply_text("❌ لطفاً فقط عدد وارد کنید (مثلاً 50000).")
+        return
     if is_admin and context.bot_data.get('admin_adding'):
         if update.effective_user.id != ADMIN_ID:
             await update.message.reply_text("❌ فقط ادمین اصلی می‌تواند ادمین اضافه کند.")
@@ -916,7 +935,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("admin", admin_panel))
     app.add_handler(CallbackQueryHandler(plan_selected, pattern="^(plan_|renew_)"))
-    app.add_handler(CallbackQueryHandler(handle_username, pattern="^(auto_username|manual_username)$"))
+    app.add_handler(CallbackQueryHandler(handle_username, pattern="^(auto_username|manual_username|wallet_back)$"))
     app.add_handler(CallbackQueryHandler(wallet_callbacks, pattern="^wallet_"))
     app.add_handler(CallbackQueryHandler(payment_method_selected, pattern="^pay_"))
     app.add_handler(CallbackQueryHandler(admin_action, pattern="^(approve_order_|reject_order_|charge_approve_)"))
