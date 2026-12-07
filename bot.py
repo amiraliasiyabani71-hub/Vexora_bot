@@ -631,6 +631,66 @@ async def check_expiry(context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             print(f"Error sending reminder to {user['user_id']}: {e}")
 
+async def reply_ticket_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    user_id = int(query.data.split("_")[2])
+    context.bot_data['reply_to_user'] = user_id
+    await query.edit_message_reply_markup(reply_markup=None)
+    await context.bot.send_message(chat_id=update.effective_user.id, text="👇 حالا پاسخ خود را برای کاربر بنویسید:")
+
+async def wallet_manage_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    user_id = context.bot_data.get('wallet_target_user')
+    if not user_id:
+        await query.answer("❌ خطا! دوباره تلاش کنید.", show_alert=True)
+        return
+    if query.data == "wallet_zero":
+        db_execute("UPDATE users SET balance = 0 WHERE user_id = %s", (user_id,))
+        await context.bot.send_message(
+            chat_id=update.effective_user.id, 
+            text="✅ موجودی کیف پول کاربر صفر شد."
+        )
+    elif query.data == "wallet_add":
+        context.bot_data['wallet_action'] = 'add'
+        context.bot_data['wallet_amount_user'] = user_id
+        context.bot_data['waiting_for_wallet_amount'] = True
+        await context.bot.send_message(
+            chat_id=update.effective_user.id, 
+            text="➕ لطفاً مبلغی که می‌خواهید به کیف پول کاربر اضافه شود را بنویسید (به تومان):"
+        )
+    elif query.data == "wallet_sub":
+        context.bot_data['wallet_action'] = 'sub'
+        context.bot_data['wallet_amount_user'] = user_id
+        context.bot_data['waiting_for_wallet_amount'] = True
+        await context.bot.send_message(
+            chat_id=update.effective_user.id, 
+            text="➖ لطفاً مبلغی که می‌خواهید از کیف پول کاربر کم شود را بنویسید (به تومان):"
+        )
+
+async def ban_confirm_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    if query.data == "confirm_ban":
+        user_id = context.bot_data.get('ban_target_user')
+        if user_id:
+            db_execute("UPDATE users SET is_banned = 1 WHERE user_id = %s", (user_id,))
+            await query.edit_message_text(f"✅ کاربر {user_id} با موفقیت بن شد.")
+            try:
+                await context.bot.send_message(chat_id=user_id, text="⛔️ شما از ربات مسدود شده‌اید.")
+            except: pass
+        context.bot_data['ban_target_user'] = None
+    elif query.data == "cancel_ban":
+        await query.edit_message_text("❌ عملیات بن لغو شد.")
+        context.bot_data['ban_target_user'] = None
+
+async def open_ticket_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text("✍️ لطفاً پیام یا سوال خود را بنویسید و بفرستید تا تیم پشتیبانی در اسرع وقت پاسخ دهد:")
+    context.user_data['awaiting_support_msg'] = True
+
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
     user_id = update.effective_user.id
@@ -877,66 +937,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await handle_main_buttons(update, context)
 
-async def reply_ticket_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    user_id = int(query.data.split("_")[2])
-    context.bot_data['reply_to_user'] = user_id
-    await query.edit_message_reply_markup(reply_markup=None)
-    await context.bot.send_message(chat_id=update.effective_user.id, text="👇 حالا پاسخ خود را برای کاربر بنویسید:")
-
-async def wallet_manage_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    user_id = context.bot_data.get('wallet_target_user')
-    if not user_id:
-        await query.answer("❌ خطا! دوباره تلاش کنید.", show_alert=True)
-        return
-    if query.data == "wallet_zero":
-        db_execute("UPDATE users SET balance = 0 WHERE user_id = %s", (user_id,))
-        await context.bot.send_message(
-            chat_id=update.effective_user.id, 
-            text="✅ موجودی کیف پول کاربر صفر شد."
-        )
-    elif query.data == "wallet_add":
-        context.bot_data['wallet_action'] = 'add'
-        context.bot_data['wallet_amount_user'] = user_id
-        context.bot_data['waiting_for_wallet_amount'] = True
-        await context.bot.send_message(
-            chat_id=update.effective_user.id, 
-            text="➕ لطفاً مبلغی که می‌خواهید به کیف پول کاربر اضافه شود را بنویسید (به تومان):"
-        )
-    elif query.data == "wallet_sub":
-        context.bot_data['wallet_action'] = 'sub'
-        context.bot_data['wallet_amount_user'] = user_id
-        context.bot_data['waiting_for_wallet_amount'] = True
-        await context.bot.send_message(
-            chat_id=update.effective_user.id, 
-            text="➖ لطفاً مبلغی که می‌خواهید از کیف پول کاربر کم شود را بنویسید (به تومان):"
-        )
-
-async def ban_confirm_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    if query.data == "confirm_ban":
-        user_id = context.bot_data.get('ban_target_user')
-        if user_id:
-            db_execute("UPDATE users SET is_banned = 1 WHERE user_id = %s", (user_id,))
-            await query.edit_message_text(f"✅ کاربر {user_id} با موفقیت بن شد.")
-            try:
-                await context.bot.send_message(chat_id=user_id, text="⛔️ شما از ربات مسدود شده‌اید.")
-            except: pass
-        context.bot_data['ban_target_user'] = None
-    elif query.data == "cancel_ban":
-        await query.edit_message_text("❌ عملیات بن لغو شد.")
-        context.bot_data['ban_target_user'] = None
-
-async def open_ticket_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    await query.edit_message_text("✍️ لطفاً پیام یا سوال خود را بنویسید و بفرستید تا تیم پشتیبانی در اسرع وقت پاسخ دهد:")
-    context.user_data['awaiting_support_msg'] = True
-
 # --- بخش Flask ---
 app_flask = Flask(__name__)
 @app_flask.route('/')
@@ -957,7 +957,7 @@ def main():
     app.add_handler(CallbackQueryHandler(wallet_callbacks, pattern="^wallet_"))
     app.add_handler(CallbackQueryHandler(payment_method_selected, pattern="^pay_"))
     app.add_handler(CallbackQueryHandler(admin_action, pattern="^(approve_order_|reject_order_|charge_approve_)"))
-    app.add_handler(CallbackQueryHandler(wallet_manage_action, pattern="^wallet_(add|sub|zero)$")) # 👈 این خط اضافه شد
+    app.add_handler(CallbackQueryHandler(wallet_manage_action, pattern="^wallet_(add|sub|zero)$"))
     app.add_handler(CallbackQueryHandler(del_admin_button, pattern="^del_admin_"))
     app.add_handler(CallbackQueryHandler(admin_list_admins, pattern="^admin_list_admins$"))
     app.add_handler(CallbackQueryHandler(admin_add_admin_prompt, pattern="^admin_add_admin$"))
