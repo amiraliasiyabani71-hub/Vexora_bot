@@ -894,23 +894,26 @@ async def wallet_manage_action(update: Update, context: ContextTypes.DEFAULT_TYP
         return
     if query.data == "wallet_zero":
         db_execute("UPDATE users SET balance = 0 WHERE user_id = %s", (user_id,))
-        await context.bot.send_message(chat_id=update.effective_user.id, text="✅ موجودی کیف پول کاربر صفر شد.")
+        await context.bot.send_message(
+            chat_id=update.effective_user.id, 
+            text="✅ موجودی کیف پول کاربر صفر شد."
+        )
     elif query.data == "wallet_add":
+        context.bot_data['wallet_action'] = 'add'
+        context.bot_data['wallet_amount_user'] = user_id
+        context.bot_data['waiting_for_wallet_amount'] = True
         await context.bot.send_message(
             chat_id=update.effective_user.id, 
             text="➕ لطفاً مبلغی که می‌خواهید به کیف پول کاربر اضافه شود را بنویسید (به تومان):"
         )
-        context.bot_data['wallet_action'] = 'add'
+    elif query.data == "wallet_sub":
+        context.bot_data['wallet_action'] = 'sub'
         context.bot_data['wallet_amount_user'] = user_id
         context.bot_data['waiting_for_wallet_amount'] = True
-    elif query.data == "wallet_sub":
         await context.bot.send_message(
             chat_id=update.effective_user.id, 
             text="➖ لطفاً مبلغی که می‌خواهید از کیف پول کاربر کم شود را بنویسید (به تومان):"
         )
-        context.bot_data['wallet_action'] = 'sub'
-        context.bot_data['wallet_amount_user'] = user_id
-        context.bot_data['waiting_for_wallet_amount'] = True
 
 async def ban_confirm_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -954,13 +957,13 @@ def main():
     app.add_handler(CallbackQueryHandler(wallet_callbacks, pattern="^wallet_"))
     app.add_handler(CallbackQueryHandler(payment_method_selected, pattern="^pay_"))
     app.add_handler(CallbackQueryHandler(admin_action, pattern="^(approve_order_|reject_order_|charge_approve_)"))
+    app.add_handler(CallbackQueryHandler(wallet_manage_action, pattern="^wallet_(add|sub|zero)$")) # 👈 این خط اضافه شد
     app.add_handler(CallbackQueryHandler(del_admin_button, pattern="^del_admin_"))
     app.add_handler(CallbackQueryHandler(admin_list_admins, pattern="^admin_list_admins$"))
     app.add_handler(CallbackQueryHandler(admin_add_admin_prompt, pattern="^admin_add_admin$"))
     app.add_handler(CallbackQueryHandler(admin_panel_actions, pattern="^admin_"))
     app.add_handler(CallbackQueryHandler(reply_ticket_callback, pattern="^reply_user_"))
     app.add_handler(CallbackQueryHandler(invoice_action, pattern="^invoice_"))
-    app.add_handler(CallbackQueryHandler(wallet_manage_action, pattern="^wallet_(add|sub|zero)$"))
     app.add_handler(CallbackQueryHandler(ban_confirm_action, pattern="^(confirm_ban|cancel_ban)$"))
     app.add_handler(CallbackQueryHandler(open_ticket_callback, pattern="^open_ticket$"))
     app.add_handler(MessageHandler(filters.PHOTO, handle_receipt))
