@@ -53,7 +53,7 @@ def db_fetchall(query, params=()):
     conn.close()
     return result
 
-# --- ساخت جداول (برای PostgreSQL) ---
+# --- ساخت جداول ---
 conn = get_db_connection()
 cursor = conn.cursor()
 cursor.execute('''
@@ -99,16 +99,6 @@ PLANS = {
     "plan_50": {"name": "50 گیگ - 30 روزه", "days": 30, "price_toman": 155000, "price_rial": 1550000},
     "plan_100": {"name": "100 گیگ - 60 روزه", "days": 60, "price_toman": 250000, "price_rial": 2500000}
 }
-
-START_MESSAGE = """
-👋 <b>سلام و درود! به ربات رسمی Vexora خوش آمدید.</b>
-
-✅ 23 لوکیشن سرویس ما در حال حاضر:
-🇩🇪 آلمان (8) | 🇫🇷 فرانسه (6) | 🇳🇱 هلند (5) | 🇬🇧 بریتانیا (4) ...
-
-🌟 <b>تمامی لوکیشن‌های ما واقعی و با بالاترین سرعت هستند</b> ✅
-🔴 <b>تمامی اشتراک‌های بدون محدودیت کاربر و مولتی لوکیشن هستند.</b>
-"""
 
 WELCOME_BACK_MESSAGE = """
 🏠 <b>به منوی اصلی Vexora خوش آمدید!</b>
@@ -162,21 +152,16 @@ def get_buy_keyboard():
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     user = update.effective_user
-    
-    # چک کردن بن بودن
     user_data = db_fetchone("SELECT is_banned FROM users WHERE user_id = %s", (user.id,))
     if user_data and user_data['is_banned'] == 1:
-        await update.message.reply_text("⛔️ شما از ربات مسدود شده‌اید و امکان استفاده از آن را ندارید.")
+        await update.message.reply_text("⛔️ شما از ربات مسدود شده‌اید.")
         return
-        
     db_execute("INSERT INTO users (user_id, tg_username, balance) VALUES (%s, %s, 0) ON CONFLICT (user_id) DO NOTHING", (user.id, user.username))
     await update.message.reply_text(WELCOME_BACK_MESSAGE, reply_markup=get_main_keyboard(), parse_mode="HTML")
 
 async def handle_main_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
     user_id = update.effective_user.id
-    
-    # چک کردن بن بودن
     user_data = db_fetchone("SELECT is_banned FROM users WHERE user_id = %s", (user_id,))
     if user_data and user_data['is_banned'] == 1:
         await update.message.reply_text("⛔️ شما از ربات مسدود شده‌اید.")
@@ -193,37 +178,17 @@ async def handle_main_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
     elif text == "📚 راهنمای اتصال":
         guide_text = (
             "📚 <b>راهنمای جامع اتصال به سرویس Vexora</b>\n\n"
-            "برای استفاده از سرویس، ابتدا اپلیکیشن مناسب دستگاه خود را دانلود کنید و سپس طبق مراحل زیر پیش بروید:\n\n"
-            "📱 <b>1. کاربران اندروید (Android):</b>\n"
-            "▪️ <b>اپلیکیشن:</b> v2rayNG\n"
-            "1. اپلیکیشن را از گوگل‌پلی یا سایت رسمی دانلود و نصب کنید.\n"
-            "2. لینک ساب (Subscription) که از طرف ربات برای شما ارسال شده را کپی کنید.\n"
-            "3. وارد برنامه v2rayNG شوید.\n"
-            "4. از منوی بالا سمت چپ (سه خط)، گزینه <b>Subscription group settings</b> را انتخاب کنید.\n"
-            "5. روی علامت <b>+</b> (بالا سمت راست) بزنید.\n"
-            "6. در قسمت <b>URL</b>، لینکی که کپی کرده‌اید را پیست (Paste) کنید و روی تیک (✔️) بزنید.\n"
-            "7. به منوی اصلی برگردید، سه نقطه بالا سمت راست را بزنید و گزینه <b>Update subscription</b> را انتخاب کنید.\n"
-            "8. حالا کانفیگ‌ها در لیست ظاهر می‌شوند. روی یکی از آن‌ها بزنید تا انتخاب شود و سپس دکمه گرد پایین سمت راست (v) را بزنید تا متصل شوید.\n\n"
-            "🍏 <b>2. کاربران آیفون (iOS):</b>\n"
-            "▪️ <b>اپلیکیشن:</b> V2Box\n"
-            "1. اپلیکیشن را از App Store دانلود کنید.\n"
-            "2. لینک ساب خود را کپی کنید.\n"
-            "3. وارد برنامه شوید و در تب <b>Config</b> روی علامت <b>+</b> بزنید.\n"
-            "4. گزینه <b>Add Subscription</b> را انتخاب کنید.\n"
-            "5. لینک را در قسمت <b>URL</b> پیست کنید و روی <b>Add</b> بزنید.\n"
-            "6. به تب <b>Home</b> بروید، روی کانفیگ مورد نظر بزنید و دکمه اتصال (بالا سمت راست) را فعال کنید.\n\n"
-            "💻 <b>3. کاربران ویندوز (Windows):</b>\n"
-            "▪️ <b>اپلیکیشن:</b> v2rayN\n"
-            "1. فایل برنامه را از گیت‌هاب دانلود و از حالت فشرده خارج کنید.\n"
-            "2. برنامه v2rayN.exe را اجرا کنید.\n"
-            "3. لینک ساب خود را کپی کنید.\n"
-            "4. در برنامه، از منوی بالا روی <b>Subscriptions</b> کلیک کنید و سپس <b>Subscribe settings</b> را بزنید.\n"
-            "5. روی <b>Add</b> بزنید، لینک را پیست کنید و OK بزنید.\n"
-            "6. دوباره در منوی Subscriptions، گزینه <b>Update subscription</b> را بزنید.\n"
-            "7. حالا کانفیگ‌ها در صفحه اصلی می‌آیند. روی یکی راست کلیک کنید و <b>Set as active</b> را بزنید.\n"
-            "8. برای اتصال، در گوشه پایین سمت راست، آیکون v2rayN را پیدا کنید، راست کلیک کنید و <b>System Proxy</b> را روی <b>Set system proxy</b> بگذارید.\n\n"
-            "❓ <b>اگر به مشکل خوردید:</b>\n"
-            "اگر در هر کدام از مراحل دچار مشکل شدید یا لینک ساب کار نکرد، لطفاً به پشتیبانی پیام دهید."
+            "📱 <b>1. اندروید:</b> v2rayNG\n"
+            "1. لینک ساب را کپی کنید.\n"
+            "2. از منوی بالا سمت چپ، Subscription group settings را بزنید.\n"
+            "3. روی + بزنید و لینک را پیست کنید.\n"
+            "4. از منوی اصلی، Update subscription را بزنید.\n\n"
+            "🍏 <b>2. آیفون:</b> V2Box\n"
+            "1. لینک ساب را کپی کنید.\n"
+            "2. در تب Config روی + بزنید و Add Subscription را انتخاب کنید.\n\n"
+            "💻 <b>3. ویندوز:</b> v2rayN\n"
+            "1. لینک ساب را کپی کنید.\n"
+            "2. از منوی Subscriptions، Subscribe settings را بزنید و لینک را اضافه کنید."
         )
         await update.message.reply_text(guide_text, parse_mode="HTML")
     
@@ -295,7 +260,8 @@ async def plan_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         keyboard = [
             [InlineKeyboardButton("🎲 ساخت خودکار نام کاربری", callback_data="auto_username")],
-            [InlineKeyboardButton("✍️ وارد کردن نام کاربری دلخواه", callback_data="manual_username")]
+            [InlineKeyboardButton("✍️ وارد کردن نام کاربری دلخواه", callback_data="manual_username")],
+            [InlineKeyboardButton("🔙 بازگشت", callback_data="wallet_back")]
         ]
         await query.edit_message_text(f"شما پلن <b>{selected_plan['name']}</b> را انتخاب کردید.\n\nنام کاربری اشتراک خود را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
 
@@ -308,8 +274,41 @@ async def handle_username(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data['username'] = f"{base_name}_{random_suffix}"
         await show_invoice(update, context)
     elif query.data == "manual_username":
-        await query.edit_message_text("✍️ لطفاً نام کاربری دلخواه خود را (به انگلیسی) تایپ و ارسال کنید:")
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت", callback_data="wallet_back")]]
+        await query.edit_message_text("✍️ لطفاً نام کاربری دلخواه خود را (به انگلیسی) تایپ و ارسال کنید:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.user_data['buy_step'] = 'waiting_for_username'
+
+async def show_invoice(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    plan = context.user_data.get('selected_plan')
+    username = context.user_data.get('username', 'نامشخص')
+    if not plan:
+        await update.callback_query.edit_message_text("❌ خطا: لطفاً دوباره تلاش کنید.")
+        return
+    order_id = random.randint(10000, 99999)
+    context.user_data['order_id'] = order_id
+    invoice_text = (
+        f"🧾 <b>فاکتور سفارش شما (پیش‌فاکتور)</b>\n\n"
+        f"▪️ <b>شماره سفارش:</b> <code>#{order_id}</code>\n"
+        f"▪️ <b>نام اشتراک:</b> {plan['name']}\n"
+        f"▪️ <b>نام کاربری سرویس:</b> <code>{username}</code>\n\n"
+        f"💰 <b>مبلغ قابل پرداخت:</b>\n"
+        f"<code>{plan['price_toman']:,} تومان</code> (معادل {plan['price_rial']:,} ریال)\n\n"
+        f"⚠️ آیا این سفارش را تایید می‌کنید؟"
+    )
+    keyboard = [
+        [InlineKeyboardButton("✅ تایید و ادامه", callback_data="invoice_confirm")],
+        [InlineKeyboardButton("❌ انصراف", callback_data="invoice_cancel")]
+    ]
+    await update.callback_query.edit_message_text(invoice_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+
+async def invoice_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    if query.data == "invoice_confirm":
+        await ask_payment_method(update, context)
+    elif query.data == "invoice_cancel":
+        context.user_data.clear()
+        await query.edit_message_text("❌ سفارش لغو شد. برای شروع دوباره /start بزنید.")
 
 async def ask_payment_method(update: Update, context: ContextTypes.DEFAULT_TYPE, is_message=False):
     user_id = update.effective_user.id
@@ -320,7 +319,8 @@ async def ask_payment_method(update: Update, context: ContextTypes.DEFAULT_TYPE,
         text = f"💰 شما <code>{balance:,} تومان</code> در کیف پول دارید.\nمبلغ: <code>{plan['price_toman']:,} تومان</code>\n\nچگونه پرداخت کنید؟"
         keyboard = [
             [InlineKeyboardButton("💳 پرداخت از کیف پول", callback_data="pay_wallet")],
-            [InlineKeyboardButton("🏦 کارت به کارت", callback_data="pay_card")]
+            [InlineKeyboardButton("🏦 کارت به کارت", callback_data="pay_card")],
+            [InlineKeyboardButton("🔙 بازگشت", callback_data="wallet_back")]
         ]
         if is_message:
             await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
@@ -336,17 +336,13 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
         user_id = update.effective_user.id
         plan = context.user_data['selected_plan']
         username = context.user_data.get('username', 'تمدید')
-        
         result = db_fetchone("SELECT balance FROM users WHERE user_id = %s", (user_id,))
         balance = result['balance'] if result and result['balance'] is not None else 0
-        
         if balance >= plan['price_toman']:
             new_balance = balance - plan['price_toman']
             db_execute("UPDATE users SET balance = %s WHERE user_id = %s", (new_balance, user_id))
-            
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
             db_execute("INSERT INTO sales (user_id, amount, plan_name, date) VALUES (%s, %s, %s, %s)", (user_id, plan['price_toman'], plan['name'], now))
-            
             conn = get_db_connection()
             cursor = conn.cursor()
             cursor.execute("INSERT INTO pending_orders (user_id, service_username, plan_name, plan_days, type) VALUES (%s, %s, %s, %s, %s) RETURNING id", 
@@ -355,10 +351,8 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
             conn.commit()
             cursor.close()
             conn.close()
-            
             user_info = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (user_id,))
             tg_username = user_info['tg_username'] if user_info else 'ندارد'
-            
             admin_text = (
                 f"🔔 <b>سفارش جدید (کیف پول)!</b>\n\n"
                 f"👤 <b>اطلاعات کاربر:</b>\n"
@@ -382,7 +376,6 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
                     )
                 except Exception as e:
                     print(f"Error: {e}")
-            
             await query.edit_message_text("✅ پرداخت انجام شد. منتظر تایید ادمین باشید.")
         else:
             await query.edit_message_text("❌ موجودی کافی نیست.")
@@ -403,7 +396,8 @@ async def wallet_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     if query.data == "wallet_charge":
-        await query.edit_message_text("💰 لطفاً مبلغ شارژ (به تومان) را بنویسید و بفرستید:\nمثلاً: <code>50000</code>", parse_mode="HTML")
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت", callback_data="wallet_back")]]
+        await query.edit_message_text("💰 لطفاً مبلغ شارژ (به تومان) را بنویسید و بفرستید:\nمثلاً: <code>50000</code>", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
         context.user_data['buy_step'] = 'waiting_for_charge_amount'
     elif query.data == "wallet_back":
         await start(update, context)
@@ -422,7 +416,6 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
             conn.commit()
             cursor.close()
             conn.close()
-            
             admin_text = f"🔔 <b>درخواست شارژ!</b>\n\n👤 {user.first_name}\n🆔 <code>{user.id}</code>\n💰 مبلغ: <code>{charge_amount:,} تومان</code>"
             admin_keyboard = [
                 [InlineKeyboardButton("✅ تایید شارژ", callback_data=f"charge_approve_{order_id}")],
@@ -431,7 +424,6 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             plan = context.user_data['selected_plan']
             username = context.user_data.get('username', 'تمدید')
-            
             conn = get_db_connection()
             cursor = conn.cursor()
             cursor.execute("INSERT INTO pending_orders (user_id, service_username, plan_name, plan_days, type, receipt_photo_id) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id", 
@@ -440,10 +432,8 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
             conn.commit()
             cursor.close()
             conn.close()
-            
             user_info = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (user.id,))
             tg_username = user_info['tg_username'] if user_info else 'ندارد'
-            
             admin_text = (
                 f"🔔 <b>سفارش جدید / رسید پرداخت</b>\n\n"
                 f"👤 <b>اطلاعات خریدار:</b>\n"
@@ -462,14 +452,12 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ]
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
             db_execute("INSERT INTO sales (user_id, amount, plan_name, date) VALUES (%s, %s, %s, %s)", (user.id, plan['price_toman'], plan['name'], now))
-        
         admins = db_fetchall("SELECT user_id FROM admins")
         for admin in admins:
             try:
                 await context.bot.send_photo(chat_id=admin['user_id'], photo=photo_file_id, caption=admin_text, reply_markup=InlineKeyboardMarkup(admin_keyboard), parse_mode="HTML")
             except Exception as e:
                 print(f"Error sending photo to admin {admin['user_id']}: {e}")
-                
         await update.message.reply_text(
             "✅ <b>رسید شما با موفقیت دریافت شد.</b>\n\n"
             "📤 رسید پرداخت شما جهت بررسی و تایید به تیم مدیریت Vexora ارسال گردید.\n"
@@ -492,9 +480,7 @@ async def safe_edit_message(query, text, parse_mode="HTML"):
 async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    
     data_parts = query.data.split("_")
-    
     if query.data.startswith("charge_approve_"):
         order_id = int(data_parts[2])
         order = db_fetchone("SELECT user_id, charge_amount FROM pending_orders WHERE id = %s", (order_id,))
@@ -508,7 +494,6 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await context.bot.send_message(chat_id=user_id, text=f"🎉 <b>کیف پول شما شارژ شد!</b>\n\nمبلغ {charge_amount:,} تومان به موجودی شما اضافه شد.", parse_mode="HTML")
             except: pass
         db_execute("DELETE FROM pending_orders WHERE id = %s", (order_id,))
-        
     elif query.data.startswith("approve_order_"):
         order_id = int(data_parts[2])
         order = db_fetchone("SELECT user_id, service_username, plan_name, plan_days FROM pending_orders WHERE id = %s", (order_id,))
@@ -520,7 +505,6 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.bot_data['target_days'] = order['plan_days']
             context.bot_data['order_id'] = order_id
             await context.bot.send_message(chat_id=update.effective_user.id, text="👇 حالا عکس QR Code را با کپشن (لینک کانفیگ) بفرستید:")
-        
     elif query.data.startswith("reject_order_"):
         order_id = int(data_parts[2])
         order = db_fetchone("SELECT user_id FROM pending_orders WHERE id = %s", (order_id,))
@@ -534,13 +518,11 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if not db_fetchone("SELECT user_id FROM admins WHERE user_id = %s", (user_id,)):
         return
-    
     total_users = db_fetchone("SELECT COUNT(*) FROM users")['count']
     active_users = db_fetchone("SELECT COUNT(*) FROM users WHERE status = 'active'")['count']
     total_sales_result = db_fetchone("SELECT SUM(amount) FROM sales")
     total_sales = total_sales_result['sum'] if total_sales_result['sum'] else 0
     total_admins = db_fetchone("SELECT COUNT(*) FROM admins")['count']
-
     text = (
         f"👑 <b>پنل مدیریت Vexora</b>\n\n"
         f"📊 <b>آمار کلی:</b>\n"
@@ -549,7 +531,6 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"💰 کل فروش: <code>{total_sales:,} تومان</code>\n"
         f"👑 تعداد ادمین‌ها: <code>{total_admins}</code> نفر\n"
     )
-    
     keyboard = [
         [InlineKeyboardButton("👥 لیست ادمین‌ها و حذف", callback_data="admin_list_admins")],
         [InlineKeyboardButton("➕ افزودن ادمین جدید", callback_data="admin_add_admin")],
@@ -565,11 +546,9 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def admin_list_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    
     admins = db_fetchall("SELECT user_id FROM admins")
     text = "👥 <b>لیست ادمین‌ها:</b>\n\n"
     keyboard = []
-    
     for admin in admins:
         admin_id = admin['user_id']
         res = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (admin_id,))
@@ -577,7 +556,6 @@ async def admin_list_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text += f"▪️ آیدی: <code>{admin_id}</code> | یوزرنیم: @{uname}\n"
         if update.effective_user.id == ADMIN_ID and admin_id != ADMIN_ID:
             keyboard.append([InlineKeyboardButton(f"❌ حذف ادمین {admin_id}", callback_data=f"del_admin_{admin_id}")])
-    
     keyboard.append([InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")])
     await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
 
@@ -595,7 +573,8 @@ async def del_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def admin_add_admin_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    await query.edit_message_text("➕ لطفاً آیدی عددی یا یوزرنیم (با @) شخص مورد نظر را بفرستید تا ادمین شود:")
+    keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+    await query.edit_message_text("➕ لطفاً آیدی عددی یا یوزرنیم (با @) شخص مورد نظر را بفرستید تا ادمین شود:", reply_markup=InlineKeyboardMarkup(keyboard))
     context.bot_data['admin_adding'] = True
 
 async def admin_panel_actions(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -604,31 +583,35 @@ async def admin_panel_actions(update: Update, context: ContextTypes.DEFAULT_TYPE
     if query.data == "admin_back":
         await query.edit_message_text("👑 لطفاً دستور /admin را بزنید تا به منو برگردید.")
     elif query.data == "admin_broadcast":
-        await query.edit_message_text("📢 متن پیام همگانی را بفرستید:")
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        await query.edit_message_text("📢 متن پیام همگانی را بفرستید:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_broadcasting'] = True
     elif query.data == "admin_search":
-        await query.edit_message_text("🔍 لطفاً آیدی عددی یا یوزرنیم (با @) کاربر را بفرستید:")
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        await query.edit_message_text("🔍 لطفاً آیدی عددی یا یوزرنیم (با @) کاربر را بفرستید:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_searching'] = True
     elif query.data == "admin_track_order":
-        await query.edit_message_text("🔎 لطفاً شماره سفارش (مثلاً 5) را بدون علامت # بفرستید:")
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        await query.edit_message_text("🔎 لطفاً شماره سفارش (مثلاً 5) را بدون علامت # بفرستید:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_tracking'] = True
     elif query.data == "admin_wallet_manage":
-        await query.edit_message_text("💰 لطفاً آیدی عددی یا یوزرنیم کاربر را بفرستید تا کیف پولش را مدیریت کنید:")
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        await query.edit_message_text("💰 لطفاً آیدی عددی یا یوزرنیم کاربر را بفرستید تا کیف پولش را مدیریت کنید:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_wallet_searching'] = True
     elif query.data == "admin_ban_user":
-        await query.edit_message_text("🚫 لطفاً آیدی عددی، یوزرنیم یا نام کاربر را بفرستید تا بن شود:")
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        await query.edit_message_text("🚫 لطفاً آیدی عددی، یوزرنیم یا نام کاربر را بفرستید تا بن شود:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_ban_searching'] = True
     elif query.data == "admin_unban_user":
-        await query.edit_message_text("✅ لطفاً آیدی عددی، یوزرنیم یا نام کاربر را بفرستید تا آنبن شود:")
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        await query.edit_message_text("✅ لطفاً آیدی عددی، یوزرنیم یا نام کاربر را بفرستید تا آنبن شود:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_unban_searching'] = True
 
 async def check_expiry(context: ContextTypes.DEFAULT_TYPE):
     today = datetime.datetime.now().date()
     three_days_later = today + datetime.timedelta(days=3)
     three_days_str = three_days_later.strftime("%Y-%m-%d")
-    
     users = db_fetchall("SELECT user_id, plan, expire_date FROM users WHERE status = 'active' AND expire_date = %s", (three_days_str,))
-    
     for user in users:
         try:
             await context.bot.send_message(
@@ -642,21 +625,13 @@ async def check_expiry(context: ContextTypes.DEFAULT_TYPE):
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
     user_id = update.effective_user.id
-    
-    # چک کردن بن بودن
     user_data = db_fetchone("SELECT is_banned FROM users WHERE user_id = %s", (user_id,))
     if user_data and user_data['is_banned'] == 1:
         await update.message.reply_text("⛔️ شما از ربات مسدود شده‌اید.")
         return
-    
     if context.user_data.get('awaiting_support_msg'):
         user = update.effective_user
-        admin_text = (
-            f"🎫 <b>پیام جدید از پشتیبانی!</b>\n\n"
-            f"👤 کاربر: {user.first_name}\n"
-            f"🆔 آیدی: <code>{user.id}</code>\n"
-            f"📝 متن پیام:\n{text}"
-        )
+        admin_text = f"🎫 <b>پیام جدید از پشتیبانی!</b>\n\n👤 کاربر: {user.first_name}\n🆔 آیدی: <code>{user.id}</code>\n📝 متن پیام:\n{text}"
         admins = db_fetchall("SELECT user_id FROM admins")
         for admin in admins:
             try:
@@ -665,23 +640,19 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("✅ پیام شما دریافت شد. به زودی پاسخ داده می‌شود.", reply_markup=get_main_keyboard())
         context.user_data['awaiting_support_msg'] = False
         return
-    
     if context.bot_data.get('reply_to_user'):
         target_user = context.bot_data['reply_to_user']
         await context.bot.send_message(chat_id=target_user, text=f"📞 <b>پاسخ پشتیبانی:</b>\n\n{text}", parse_mode="HTML")
         await update.message.reply_text("✅ پاسخ برای کاربر ارسال شد.")
         context.bot_data['reply_to_user'] = None
         return
-    
     is_admin = db_fetchone("SELECT user_id FROM admins WHERE user_id = %s", (user_id,)) is not None
-    
     if is_admin and context.bot_data.get('target_user'):
         target_user = context.bot_data['target_user']
         username = context.bot_data.get('target_username')
         plan_name = context.bot_data.get('target_plan')
         plan_days = context.bot_data.get('target_days', 30)
         order_id = context.bot_data.get('order_id')
-        
         expire_date = (datetime.datetime.now() + datetime.timedelta(days=plan_days)).strftime("%Y-%m-%d")
         await context.bot.send_message(chat_id=target_user, text=f"🎉 <b>اشتراک شما فعال شد!</b>\n\n<code>{text}</code>\n\nتاریخ انقضا: {expire_date}", parse_mode="HTML")
         db_execute("UPDATE users SET username = %s, plan = %s, config = %s, status = %s, expire_date = %s WHERE user_id = %s", (username, plan_name, text, 'active', expire_date, target_user))
@@ -694,7 +665,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.bot_data['target_days'] = None
         context.bot_data['order_id'] = None
         return
-    
     if is_admin and context.bot_data.get('waiting_for_reason'):
         reject_user = context.bot_data['reject_user']
         reject_order_id = context.bot_data.get('reject_order_id')
@@ -706,7 +676,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.bot_data['reject_user'] = None
         context.bot_data['reject_order_id'] = None
         return
-
     if context.user_data.get('buy_step') == 'waiting_for_charge_amount':
         try:
             amount = int(text.replace(",", ""))
@@ -720,7 +689,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except:
             await update.message.reply_text("❌ لطفاً فقط عدد وارد کنید (مثلاً 50000).")
         return
-
     if is_admin and context.bot_data.get('admin_adding'):
         if update.effective_user.id != ADMIN_ID:
             await update.message.reply_text("❌ فقط ادمین اصلی می‌تواند ادمین اضافه کند.")
@@ -743,7 +711,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ مقدار نامعتبر.")
         context.bot_data['admin_adding'] = False
         return
-    
     if is_admin and context.bot_data.get('admin_searching'):
         try:
             input_val = text.strip()
@@ -760,7 +727,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ مقدار نامعتبر.")
         context.bot_data['admin_searching'] = False
         return
-
     if is_admin and context.bot_data.get('admin_tracking'):
         try:
             order_id = int(text.strip())
@@ -788,7 +754,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ شماره سفارش نامعتبر است.")
         context.bot_data['admin_tracking'] = False
         return
-
     if is_admin and context.bot_data.get('admin_wallet_searching'):
         try:
             input_val = text.strip()
@@ -796,13 +761,13 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 user_data = db_fetchone("SELECT user_id, tg_username, balance FROM users WHERE tg_username = %s", (input_val.replace("@", ""),))
             else:
                 user_data = db_fetchone("SELECT user_id, tg_username, balance FROM users WHERE user_id = %s", (int(input_val),))
-            
             if user_data:
                 context.bot_data['wallet_target_user'] = user_data['user_id']
                 keyboard = [
                     [InlineKeyboardButton("➕ افزایش موجودی", callback_data="wallet_add")],
                     [InlineKeyboardButton("➖ کاهش موجودی", callback_data="wallet_sub")],
-                    [InlineKeyboardButton("0️⃣ صفر کردن موجودی", callback_data="wallet_zero")]
+                    [InlineKeyboardButton("0️⃣ صفر کردن موجودی", callback_data="wallet_zero")],
+                    [InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]
                 ]
                 await update.message.reply_text(
                     f"👤 <b>مدیریت کیف پول کاربر</b>\n\n"
@@ -818,7 +783,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ مقدار نامعتبر.")
         context.bot_data['admin_wallet_searching'] = False
         return
-
     if is_admin and context.bot_data.get('admin_ban_searching'):
         try:
             input_val = text.strip()
@@ -828,7 +792,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 user_data = db_fetchone("SELECT user_id FROM users WHERE user_id = %s", (int(input_val),))
             else:
                 user_data = db_fetchone("SELECT user_id FROM users WHERE tg_username = %s", (input_val,))
-            
             if user_data:
                 context.bot_data['ban_target_user'] = user_data['user_id']
                 keyboard = [
@@ -842,7 +805,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ مقدار نامعتبر.")
         context.bot_data['admin_ban_searching'] = False
         return
-
     if is_admin and context.bot_data.get('admin_unban_searching'):
         try:
             input_val = text.strip()
@@ -852,7 +814,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 user_data = db_fetchone("SELECT user_id FROM users WHERE user_id = %s", (int(input_val),))
             else:
                 user_data = db_fetchone("SELECT user_id FROM users WHERE tg_username = %s", (input_val,))
-            
             if user_data:
                 db_execute("UPDATE users SET is_banned = 0 WHERE user_id = %s", (user_data['user_id'],))
                 await update.message.reply_text(f"✅ کاربر {user_data['user_id']} آنبن شد و می‌تواند وارد ربات شود.")
@@ -865,7 +826,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ مقدار نامعتبر.")
         context.bot_data['admin_unban_searching'] = False
         return
-
     if is_admin and context.bot_data.get('admin_broadcasting'):
         users = db_fetchall("SELECT user_id FROM users")
         count = 0
@@ -877,7 +837,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"✅ پیام همگانی به {count} نفر ارسال شد.")
         context.bot_data['admin_broadcasting'] = False
         return
-    
     if context.user_data.get('buy_step') == 'waiting_for_username':
         username = text.strip()
         if len(username) < 3 or " " in username:
@@ -886,34 +845,11 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data['username'] = username
         await show_invoice(update, context)
         return
-    
     if text in ["🔙 بازگشت به مرحله قبل", "🏠 بازگشت به منوی اصلی"]:
         context.user_data.clear()
         await update.message.reply_text(WELCOME_BACK_MESSAGE, reply_markup=get_main_keyboard(), parse_mode="HTML")
         return
-
     await handle_main_buttons(update, context)
-
-async def show_invoice(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    plan = context.user_data['selected_plan']
-    username = context.user_data.get('username', 'نامشخص')
-    order_id = random.randint(10000, 99999)
-    context.user_data['order_id'] = order_id
-    
-    invoice_text = (
-        f"🧾 <b>فاکتور سفارش شما (پیش‌فاکتور)</b>\n\n"
-        f"▪️ <b>شماره سفارش:</b> <code>#{order_id}</code>\n"
-        f"▪️ <b>نام اشتراک:</b> {plan['name']}\n"
-        f"▪️ <b>نام کاربری سرویس:</b> <code>{username}</code>\n\n"
-        f"💰 <b>مبلغ قابل پرداخت:</b>\n"
-        f"<code>{plan['price_toman']:,} تومان</code> (معادل {plan['price_rial']:,} ریال)\n\n"
-        f"⚠️ آیا این سفارش را تایید می‌کنید؟"
-    )
-    keyboard = [
-        [InlineKeyboardButton("✅ تایید و ادامه", callback_data="invoice_confirm")],
-        [InlineKeyboardButton("❌ انصراف", callback_data="invoice_cancel")]
-    ]
-    await update.callback_query.edit_message_text(invoice_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
 
 async def reply_ticket_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -923,15 +859,6 @@ async def reply_ticket_callback(update: Update, context: ContextTypes.DEFAULT_TY
     await query.edit_message_reply_markup(reply_markup=None)
     await context.bot.send_message(chat_id=update.effective_user.id, text="👇 حالا پاسخ خود را برای کاربر بنویسید:")
 
-async def invoice_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    
-    if query.data == "invoice_confirm":
-        await ask_payment_method(update, context)
-    elif query.data == "invoice_cancel":
-        await start(update, context)
-
 async def wallet_manage_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -939,7 +866,6 @@ async def wallet_manage_action(update: Update, context: ContextTypes.DEFAULT_TYP
     if not user_id:
         await query.answer("❌ خطا! دوباره تلاش کنید.", show_alert=True)
         return
-
     if query.data == "wallet_zero":
         db_execute("UPDATE users SET balance = 0 WHERE user_id = %s", (user_id,))
         await query.edit_message_text("✅ موجودی کیف پول کاربر صفر شد.")
@@ -955,7 +881,6 @@ async def wallet_manage_action(update: Update, context: ContextTypes.DEFAULT_TYP
 async def ban_confirm_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    
     if query.data == "confirm_ban":
         user_id = context.bot_data.get('ban_target_user')
         if user_id:
@@ -975,26 +900,21 @@ async def open_ticket_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     await query.edit_message_text("✍️ لطفاً پیام یا سوال خود را بنویسید و بفرستید تا تیم پشتیبانی در اسرع وقت پاسخ دهد:")
     context.user_data['awaiting_support_msg'] = True
 
-# --- بخش Flask برای Render ---
+# --- بخش Flask ---
 app_flask = Flask(__name__)
-
 @app_flask.route('/')
 def health_check():
     return "Bot is running!", 200
-
 def run_flask():
     port = int(os.environ.get("PORT", 8080))
     app_flask.run(host='0.0.0.0', port=port)
-
 threading.Thread(target=run_flask, daemon=True).start()
 
 def main():
     proxied_request = HTTPXRequest(proxy=PROXY_URL) if PROXY_URL else HTTPXRequest()
     app = ApplicationBuilder().token(TOKEN).request(proxied_request).build()
-
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("admin", admin_panel))
-    
     app.add_handler(CallbackQueryHandler(plan_selected, pattern="^(plan_|renew_)"))
     app.add_handler(CallbackQueryHandler(handle_username, pattern="^(auto_username|manual_username)$"))
     app.add_handler(CallbackQueryHandler(wallet_callbacks, pattern="^wallet_"))
@@ -1009,12 +929,9 @@ def main():
     app.add_handler(CallbackQueryHandler(wallet_manage_action, pattern="^wallet_(add|sub|zero)$"))
     app.add_handler(CallbackQueryHandler(ban_confirm_action, pattern="^(confirm_ban|cancel_ban)$"))
     app.add_handler(CallbackQueryHandler(open_ticket_callback, pattern="^open_ticket$"))
-    
     app.add_handler(MessageHandler(filters.PHOTO, handle_receipt))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
-
     app.job_queue.run_repeating(check_expiry, interval=86400, first=10)
-
     print("بات با موفقیت روشن شد!")
     app.run_polling()
 
