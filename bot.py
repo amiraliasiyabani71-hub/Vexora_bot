@@ -9,6 +9,7 @@ from flask import Flask
 import os
 import psycopg2
 import psycopg2.extras
+from psycopg2 import pool
 
 # ==========================================
 TOKEN = "9090596342:AAEMZ0Dzw1voSoWSTrK71-xSBN0mLwbY-Vc" 
@@ -23,38 +24,43 @@ PROXY_URL = None
 # --- تنظیمات دیتابیس ابری (PostgreSQL) ---
 DATABASE_URL = "postgresql://vexora_bd_user:ukMNYh6FyXJ5c4cD02UuwB849yws8oaT@dpg-dcal1cu7bikc73csapug-a.frankfurt-postgres.render.com/vexora_bd"
 
-def get_db_connection():
-    conn = psycopg2.connect(DATABASE_URL)
-    return conn
+# --- ساخت Connection Pool برای سرعت بالا ---
+db_pool = psycopg2.pool.SimpleConnectionPool(1, 10, DATABASE_URL)
 
 def db_execute(query, params=()):
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute(query, params)
-    conn.commit()
-    cursor.close()
-    conn.close()
+    conn = db_pool.getconn()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(query, params)
+        conn.commit()
+        cursor.close()
+    finally:
+        db_pool.putconn(conn)
 
 def db_fetchone(query, params=()):
-    conn = get_db_connection()
-    cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
-    cursor.execute(query, params)
-    result = cursor.fetchone()
-    cursor.close()
-    conn.close()
-    return result
+    conn = db_pool.getconn()
+    try:
+        cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
+        cursor.execute(query, params)
+        result = cursor.fetchone()
+        cursor.close()
+        return result
+    finally:
+        db_pool.putconn(conn)
 
 def db_fetchall(query, params=()):
-    conn = get_db_connection()
-    cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
-    cursor.execute(query, params)
-    result = cursor.fetchall()
-    cursor.close()
-    conn.close()
-    return result
+    conn = db_pool.getconn()
+    try:
+        cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
+        cursor.execute(query, params)
+        result = cursor.fetchall()
+        cursor.close()
+        return result
+    finally:
+        db_pool.putconn(conn)
 
 # --- ساخت جداول ---
-conn = get_db_connection()
+conn = db_pool.getconn()
 cursor = conn.cursor()
 cursor.execute('''
     CREATE TABLE IF NOT EXISTS users (
@@ -90,7 +96,7 @@ conn.commit()
 cursor.execute("INSERT INTO admins (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (ADMIN_ID,))
 conn.commit()
 cursor.close()
-conn.close()
+db_pool.putconn(conn)
 
 PLANS = {
     "plan_10": {"name": "10 گیگ - 30 روزه", "days": 30, "price_toman": 65000, "price_rial": 650000},
@@ -346,14 +352,14 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
             db_execute("UPDATE users SET balance = %s WHERE user_id = %s", (new_balance, user_id))
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
             db_execute("INSERT INTO sales (user_id, amount, plan_name, date) VALUES (%s, %s, %s, %s)", (user_id, plan['price_toman'], plan['name'], now))
-            conn = get_db_connection()
+            conn = db_pool.getconn()
             cursor = conn.cursor()
             cursor.execute("INSERT INTO pending_orders (user_id, service_username, plan_name, plan_days, type) VALUES (%s, %s, %s, %s, %s) RETURNING id", 
                           (user_id, username, plan['name'], plan['days'], 'buy'))
             order_id = cursor.fetchone()[0]
             conn.commit()
             cursor.close()
-            conn.close()
+            db_pool.putconn(conn)
             user_info = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (user_id,))
             tg_username = user_info['tg_username'] if user_info else 'ندارد'
             admin_text = (
@@ -412,13 +418,13 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         photo_file_id = update.message.photo[-1].file_id
         if step == 'wallet_receipt':
             charge_amount = context.user_data.get('charge_amount', 0)
-            conn = get_db_connection()
+            conn = db_pool.getconn()
             cursor = conn.cursor()
             cursor.execute("INSERT INTO pending_orders (user_id, type, charge_amount, receipt_photo_id) VALUES (%s, %s, %s, %s) RETURNING id", (user.id, 'charge', charge_amount, photo_file_id))
             order_id = cursor.fetchone()[0]
             conn.commit()
             cursor.close()
-            conn.close()
+            db_pool.putconn(conn)
             admin_text = f"🔔 <b>درخواست شارژ!</b>\n\n👤 {user.first_name}\n🆔 <code>{user.id}</code>\n💰 مبلغ: <code>{charge_amount:,} تومان</code>"
             admin_keyboard = [
                 [InlineKeyboardButton("✅ تایید شارژ", callback_data=f"charge_approve_{order_id}")],
@@ -427,14 +433,14 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             plan = context.user_data['selected_plan']
             username = context.user_data.get('username', 'تمدید')
-            conn = get_db_connection()
+            conn = db_pool.getconn()
             cursor = conn.cursor()
             cursor.execute("INSERT INTO pending_orders (user_id, service_username, plan_name, plan_days, type, receipt_photo_id) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id", 
                           (user.id, username, plan['name'], plan['days'], 'buy', photo_file_id))
             order_id = cursor.fetchone()[0]
             conn.commit()
             cursor.close()
-            conn.close()
+            db_pool.putconn(conn)
             user_info = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (user.id,))
             tg_username = user_info['tg_username'] if user_info else 'ندارد'
             admin_text = (
@@ -692,19 +698,20 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except:
             await update.message.reply_text("❌ لطفاً فقط عدد وارد کنید (مثلاً 50000).")
         return
-    if is_admin and context.bot_data.get('wallet_action') and context.bot_data.get('wallet_amount_user'):
+    if is_admin and context.bot_data.get('waiting_for_wallet_amount'):
         try:
             amount = int(text.replace(",", ""))
-            user_id = context.bot_data['wallet_amount_user']
+            target_uid = context.bot_data['wallet_amount_user']
             action = context.bot_data['wallet_action']
             if action == 'add':
-                db_execute("UPDATE users SET balance = balance + %s WHERE user_id = %s", (amount, user_id))
+                db_execute("UPDATE users SET balance = balance + %s WHERE user_id = %s", (amount, target_uid))
                 await update.message.reply_text(f"✅ مبلغ {amount:,} تومان به کیف پول کاربر اضافه شد.")
             elif action == 'sub':
-                db_execute("UPDATE users SET balance = balance - %s WHERE user_id = %s", (amount, user_id))
+                db_execute("UPDATE users SET balance = balance - %s WHERE user_id = %s", (amount, target_uid))
                 await update.message.reply_text(f"✅ مبلغ {amount:,} تومان از کیف پول کاربر کم شد.")
             context.bot_data['wallet_action'] = None
             context.bot_data['wallet_amount_user'] = None
+            context.bot_data['waiting_for_wallet_amount'] = False
         except:
             await update.message.reply_text("❌ لطفاً فقط عدد وارد کنید (مثلاً 50000).")
         return
@@ -887,15 +894,23 @@ async def wallet_manage_action(update: Update, context: ContextTypes.DEFAULT_TYP
         return
     if query.data == "wallet_zero":
         db_execute("UPDATE users SET balance = 0 WHERE user_id = %s", (user_id,))
-        await query.edit_message_text("✅ موجودی کیف پول کاربر صفر شد.")
+        await context.bot.send_message(chat_id=update.effective_user.id, text="✅ موجودی کیف پول کاربر صفر شد.")
     elif query.data == "wallet_add":
-        await query.edit_message_text("➕ لطفاً مبلغی که می‌خواهید به کیف پول کاربر اضافه شود را بنویسید:")
+        await context.bot.send_message(
+            chat_id=update.effective_user.id, 
+            text="➕ لطفاً مبلغی که می‌خواهید به کیف پول کاربر اضافه شود را بنویسید (به تومان):"
+        )
         context.bot_data['wallet_action'] = 'add'
         context.bot_data['wallet_amount_user'] = user_id
+        context.bot_data['waiting_for_wallet_amount'] = True
     elif query.data == "wallet_sub":
-        await query.edit_message_text("➖ لطفاً مبلغی که می‌خواهید از کیف پول کاربر کم شود را بنویسید:")
+        await context.bot.send_message(
+            chat_id=update.effective_user.id, 
+            text="➖ لطفاً مبلغی که می‌خواهید از کیف پول کاربر کم شود را بنویسید (به تومان):"
+        )
         context.bot_data['wallet_action'] = 'sub'
         context.bot_data['wallet_amount_user'] = user_id
+        context.bot_data['waiting_for_wallet_amount'] = True
 
 async def ban_confirm_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
