@@ -950,14 +950,13 @@ threading.Thread(target=run_flask, daemon=True).start()
 def main():
     proxied_request = HTTPXRequest(proxy=PROXY_URL) if PROXY_URL else HTTPXRequest()
     app = ApplicationBuilder().token(TOKEN).request(proxied_request).build()
+
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("admin", admin_panel))
-    app.add_handler(CallbackQueryHandler(plan_selected, pattern="^(plan_|renew_)"))
-    app.add_handler(CallbackQueryHandler(handle_username, pattern="^(auto_username|manual_username|wallet_back)$"))
-    app.add_handler(CallbackQueryHandler(wallet_callbacks, pattern="^wallet_"))
-    app.add_handler(CallbackQueryHandler(payment_method_selected, pattern="^pay_"))
-    app.add_handler(CallbackQueryHandler(admin_action, pattern="^(approve_order_|reject_order_|charge_approve_)"))
+    
+    # --- هندلرهای خاص (اولویت بالاتر) ---
     app.add_handler(CallbackQueryHandler(wallet_manage_action, pattern="^wallet_(add|sub|zero)$"))
+    app.add_handler(CallbackQueryHandler(admin_action, pattern="^(approve_order_|reject_order_|charge_approve_)"))
     app.add_handler(CallbackQueryHandler(del_admin_button, pattern="^del_admin_"))
     app.add_handler(CallbackQueryHandler(admin_list_admins, pattern="^admin_list_admins$"))
     app.add_handler(CallbackQueryHandler(admin_add_admin_prompt, pattern="^admin_add_admin$"))
@@ -966,6 +965,13 @@ def main():
     app.add_handler(CallbackQueryHandler(invoice_action, pattern="^invoice_"))
     app.add_handler(CallbackQueryHandler(ban_confirm_action, pattern="^(confirm_ban|cancel_ban)$"))
     app.add_handler(CallbackQueryHandler(open_ticket_callback, pattern="^open_ticket$"))
+
+    # --- هندلرهای عمومی‌تر (بعد از خاص‌ها) ---
+    app.add_handler(CallbackQueryHandler(plan_selected, pattern="^(plan_|renew_)"))
+    app.add_handler(CallbackQueryHandler(handle_username, pattern="^(auto_username|manual_username|wallet_back)$"))
+    app.add_handler(CallbackQueryHandler(wallet_callbacks, pattern="^wallet_"))
+    app.add_handler(CallbackQueryHandler(payment_method_selected, pattern="^pay_"))
+    
     app.add_handler(MessageHandler(filters.PHOTO, handle_receipt))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
     app.job_queue.run_repeating(check_expiry, interval=86400, first=10)
