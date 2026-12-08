@@ -90,6 +90,18 @@ cursor.execute('''
         status TEXT DEFAULT 'pending'
     )
 ''')
+# جدول جدید لاگ فعالیت ادمین‌ها
+cursor.execute('''
+    CREATE TABLE IF NOT EXISTS admin_logs (
+        id SERIAL PRIMARY KEY,
+        admin_id BIGINT,
+        action TEXT,
+        order_id INTEGER,
+        user_id BIGINT,
+        details TEXT,
+        date TEXT
+    )
+''')
 conn.commit()
 cursor.execute("UPDATE users SET balance = 0 WHERE balance IS NULL")
 conn.commit()
@@ -499,6 +511,11 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
             db_execute("UPDATE users SET balance = 0 WHERE user_id = %s AND balance IS NULL", (user_id,))
             db_execute("UPDATE users SET balance = balance + %s WHERE user_id = %s", (charge_amount, user_id))
             await safe_edit_message(query, f"✅ شارژ {charge_amount:,} تومان تایید شد.")
+            # ثبت لاگ ادمین
+            admin_username = update.effective_user.username or str(update.effective_user.id)
+            now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+            db_execute("INSERT INTO admin_logs (admin_id, action, order_id, user_id, details, date) VALUES (%s, %s, %s, %s, %s, %s)", 
+                       (update.effective_user.id, 'تایید شارژ', order_id, user_id, f"مبلغ: {charge_amount:,} تومان", now))
             try:
                 await context.bot.send_message(chat_id=user_id, text=f"🎉 <b>کیف پول شما شارژ شد!</b>\n\nمبلغ {charge_amount:,} تومان به موجودی شما اضافه شد.", parse_mode="HTML")
             except: pass
@@ -513,6 +530,11 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.bot_data['target_plan'] = order['plan_name']
             context.bot_data['target_days'] = order['plan_days']
             context.bot_data['order_id'] = order_id
+            # ثبت لاگ ادمین (تایید سفارش)
+            admin_username = update.effective_user.username or str(update.effective_user.id)
+            now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+            db_execute("INSERT INTO admin_logs (admin_id, action, order_id, user_id, details, date) VALUES (%s, %s, %s, %s, %s, %s)", 
+                       (update.effective_user.id, 'تایید سفارش', order_id, order['user_id'], f"پلن: {order['plan_name']}", now))
             await context.bot.send_message(chat_id=update.effective_user.id, text="👇 حالا عکس QR Code را با کپشن (لینک کانفیگ) بفرستید:")
     elif query.data.startswith("reject_order_"):
         order_id = int(data_parts[2])
@@ -541,16 +563,88 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"👑 تعداد ادمین‌ها: <code>{total_admins}</code> نفر\n"
     )
     keyboard = [
-        [InlineKeyboardButton("👥 لیست ادمین‌ها و حذف", callback_data="admin_list_admins")],
-        [InlineKeyboardButton("➕ افزودن ادمین جدید", callback_data="admin_add_admin")],
-        [InlineKeyboardButton("📢 ارسال پیام همگانی", callback_data="admin_broadcast")],
-        [InlineKeyboardButton("🔍 جستجوی کاربر", callback_data="admin_search")],
-        [InlineKeyboardButton("🔎 پیگیری سفارش", callback_data="admin_track_order")],
-        [InlineKeyboardButton("💰 مدیریت کیف پول", callback_data="admin_wallet_manage")],
-        [InlineKeyboardButton("🚫 بن کردن کاربر", callback_data="admin_ban_user")],
-        [InlineKeyboardButton("✅ آنبن کردن کاربر", callback_data="admin_unban_user")]
+        [InlineKeyboardButton("👥 مدیریت ادمین‌ها", callback_data="admin_manage_admins"), InlineKeyboardButton("🚫 مدیریت بن", callback_data="admin_manage_ban")],
+        [InlineKeyboardButton("🔎 پیگیری سفارش", callback_data="admin_track_order"), InlineKeyboardButton("💰 مدیریت کیف پول", callback_data="admin_wallet_manage")],
+        [InlineKeyboardButton("📢 پیام همگانی", callback_data="admin_broadcast"), InlineKeyboardButton("🔍 جستجوی کاربر", callback_data="admin_search")],
+        [InlineKeyboardButton("📊 لاگ فعالیت ادمین‌ها", callback_data="admin_activity_log")],
+        [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="admin_back_to_main")]
     ]
     await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+
+async def admin_manage_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    keyboard = [
+        [InlineKeyboardButton("📋 لیست ادمین‌ها", callback_data="admin_list_admins")],
+        [InlineKeyboardButton("➕ افزودن ادمین", callback_data="admin_add_admin")],
+        [InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]
+    ]
+    await query.edit_message_text("👥 <b>مدیریت ادمین‌ها:</b>\n\nلطفاً یک گزینه را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+
+async def admin_manage_ban(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    keyboard = [
+        [InlineKeyboardButton("🚫 بن کردن کاربر", callback_data="admin_ban_user")],
+        [InlineKeyboardButton("✅ آنبن کردن کاربر", callback_data="admin_unban_user")],
+        [InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]
+    ]
+    await query.edit_message_text("🚫 <b>مدیریت بن:</b>\n\nلطفاً یک گزینه را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+
+async def admin_activity_log(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    logs = db_fetchall("SELECT * FROM admin_logs ORDER BY id DESC LIMIT 20")
+    if not logs:
+        await query.edit_message_text("📊 <b>لاگ فعالیت:</b>\n\nهیچ فعالیتی ثبت نشده است.", parse_mode="HTML")
+        return
+    text = "📊 <b>آخرین فعالیت‌های ادمین‌ها:</b>\n\n"
+    keyboard = []
+    for log in logs:
+        admin = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (log['admin_id'],))
+        admin_name = admin['tg_username'] if admin else 'نامشخص'
+        text += f"▪️ ادمین: @{admin_name} | عملیات: {log['action']} | سفارش: #{log['order_id']}\n"
+        keyboard.append([InlineKeyboardButton(f"🔍 مشاهده جزئیات سفارش #{log['order_id']}", callback_data=f"view_log_order_{log['order_id']}")])
+    keyboard.append([InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")])
+    await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+
+async def view_log_order(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    order_id = int(query.data.split("_")[3])
+    order = db_fetchone("SELECT * FROM pending_orders WHERE id = %s", (order_id,))
+    if not order:
+        await query.answer("❌ سفارش پیدا نشد.", show_alert=True)
+        return
+    user_info = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (order['user_id'],))
+    tg_username = user_info['tg_username'] if user_info else 'ندارد'
+    log = db_fetchone("SELECT admin_id, action, date FROM admin_logs WHERE order_id = %s ORDER BY id DESC LIMIT 1", (order_id,))
+    admin_name = "نامشخص"
+    action = "نامشخص"
+    log_date = "نامشخص"
+    if log:
+        admin_user = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (log['admin_id'],))
+        admin_name = admin_user['tg_username'] if admin_user else 'نامشخص'
+        action = log['action']
+        log_date = log['date']
+    msg = (
+        f"🔎 <b>جزئیات سفارش #{order['id']}</b>\n\n"
+        f"👤 <b>اطلاعات کاربر:</b>\n"
+        f"▪️ یوزرنیم: @{tg_username}\n"
+        f"▪️ آیدی عددی: <code>{order['user_id']}</code>\n\n"
+        f"🧾 <b>جزئیات سفارش:</b>\n"
+        f"▪️ پلن: {order['plan_name']}\n"
+        f"▪️ نام کاربری سرویس: <code>{order['service_username']}</code>\n"
+        f"▪️ وضعیت: {order['status']}\n\n"
+        f"👑 <b>اطلاعات ادمین:</b>\n"
+        f"▪️ ادمین: @{admin_name}\n"
+        f"▪️ عملیات: {action}\n"
+        f"▪️ تاریخ: {log_date}"
+    )
+    if order['receipt_photo_id']:
+        await context.bot.send_photo(chat_id=update.effective_user.id, photo=order['receipt_photo_id'], caption=msg, parse_mode="HTML")
+    else:
+        await context.bot.send_message(chat_id=update.effective_user.id, text=msg, parse_mode="HTML")
 
 async def admin_list_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -565,7 +659,7 @@ async def admin_list_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text += f"▪️ آیدی: <code>{admin_id}</code> | یوزرنیم: @{uname}\n"
         if update.effective_user.id == ADMIN_ID and admin_id != ADMIN_ID:
             keyboard.append([InlineKeyboardButton(f"❌ حذف ادمین {admin_id}", callback_data=f"del_admin_{admin_id}")])
-    keyboard.append([InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")])
+    keyboard.append([InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")])
     await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
 
 async def del_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -582,37 +676,47 @@ async def del_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def admin_add_admin_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+    keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]]
     await query.edit_message_text("➕ لطفاً آیدی عددی یا یوزرنیم (با @) شخص مورد نظر را بفرستید تا ادمین شود:", reply_markup=InlineKeyboardMarkup(keyboard))
     context.bot_data['admin_adding'] = True
 
 async def admin_panel_actions(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    if query.data == "admin_back":
-        await query.edit_message_text("👑 لطفاً دستور /admin را بزنید تا به منو برگردید.")
+    if query.data == "admin_panel_back":
+        keyboard = [
+            [InlineKeyboardButton("👥 مدیریت ادمین‌ها", callback_data="admin_manage_admins"), InlineKeyboardButton("🚫 مدیریت بن", callback_data="admin_manage_ban")],
+            [InlineKeyboardButton("🔎 پیگیری سفارش", callback_data="admin_track_order"), InlineKeyboardButton("💰 مدیریت کیف پول", callback_data="admin_wallet_manage")],
+            [InlineKeyboardButton("📢 پیام همگانی", callback_data="admin_broadcast"), InlineKeyboardButton("🔍 جستجوی کاربر", callback_data="admin_search")],
+            [InlineKeyboardButton("📊 لاگ فعالیت ادمین‌ها", callback_data="admin_activity_log")],
+            [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="admin_back_to_main")]
+        ]
+        await query.edit_message_text("👑 <b>پنل مدیریت Vexora</b>\n\nلطفاً یکی از گزینه‌های زیر را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+    elif query.data == "admin_back_to_main":
+        context.user_data.clear()
+        await query.edit_message_text("🏠 برای بازگشت به منوی اصلی، دستور /start را بزنید.")
     elif query.data == "admin_broadcast":
-        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]]
         await query.edit_message_text("📢 متن پیام همگانی را بفرستید:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_broadcasting'] = True
     elif query.data == "admin_search":
-        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]]
         await query.edit_message_text("🔍 لطفاً آیدی عددی یا یوزرنیم (با @) کاربر را بفرستید:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_searching'] = True
     elif query.data == "admin_track_order":
-        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]]
         await query.edit_message_text("🔎 لطفاً شماره سفارش (مثلاً 5) را بدون علامت # بفرستید:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_tracking'] = True
     elif query.data == "admin_wallet_manage":
-        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]]
         await query.edit_message_text("💰 لطفاً آیدی عددی یا یوزرنیم کاربر را بفرستید تا کیف پولش را مدیریت کنید:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_wallet_searching'] = True
     elif query.data == "admin_ban_user":
-        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]]
         await query.edit_message_text("🚫 لطفاً آیدی عددی، یوزرنیم یا نام کاربر را بفرستید تا بن شود:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_ban_searching'] = True
     elif query.data == "admin_unban_user":
-        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]
+        keyboard = [[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]]
         await query.edit_message_text("✅ لطفاً آیدی عددی، یوزرنیم یا نام کاربر را بفرستید تا آنبن شود:", reply_markup=InlineKeyboardMarkup(keyboard))
         context.bot_data['admin_unban_searching'] = True
 
@@ -853,7 +957,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     [InlineKeyboardButton("➕ افزایش موجودی", callback_data="wallet_add")],
                     [InlineKeyboardButton("➖ کاهش موجودی", callback_data="wallet_sub")],
                     [InlineKeyboardButton("0️⃣ صفر کردن موجودی", callback_data="wallet_zero")],
-                    [InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]
+                    [InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")]
                 ]
                 await update.message.reply_text(
                     f"👤 <b>مدیریت کیف پول کاربر</b>\n\n"
@@ -965,6 +1069,10 @@ def main():
     app.add_handler(CallbackQueryHandler(invoice_action, pattern="^invoice_"))
     app.add_handler(CallbackQueryHandler(ban_confirm_action, pattern="^(confirm_ban|cancel_ban)$"))
     app.add_handler(CallbackQueryHandler(open_ticket_callback, pattern="^open_ticket$"))
+    app.add_handler(CallbackQueryHandler(admin_manage_admins, pattern="^admin_manage_admins$"))
+    app.add_handler(CallbackQueryHandler(admin_manage_ban, pattern="^admin_manage_ban$"))
+    app.add_handler(CallbackQueryHandler(admin_activity_log, pattern="^admin_activity_log$"))
+    app.add_handler(CallbackQueryHandler(view_log_order, pattern="^view_log_order_"))
 
     # --- هندلرهای عمومی‌تر (بعد از خاص‌ها) ---
     app.add_handler(CallbackQueryHandler(plan_selected, pattern="^(plan_|renew_)"))
