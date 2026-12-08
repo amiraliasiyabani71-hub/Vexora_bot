@@ -90,7 +90,6 @@ cursor.execute('''
         status TEXT DEFAULT 'pending'
     )
 ''')
-# جدول جدید لاگ فعالیت ادمین‌ها
 cursor.execute('''
     CREATE TABLE IF NOT EXISTS admin_logs (
         id SERIAL PRIMARY KEY,
@@ -511,7 +510,6 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
             db_execute("UPDATE users SET balance = 0 WHERE user_id = %s AND balance IS NULL", (user_id,))
             db_execute("UPDATE users SET balance = balance + %s WHERE user_id = %s", (charge_amount, user_id))
             await safe_edit_message(query, f"✅ شارژ {charge_amount:,} تومان تایید شد.")
-            # ثبت لاگ ادمین
             admin_username = update.effective_user.username or str(update.effective_user.id)
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
             db_execute("INSERT INTO admin_logs (admin_id, action, order_id, user_id, details, date) VALUES (%s, %s, %s, %s, %s, %s)", 
@@ -530,7 +528,6 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.bot_data['target_plan'] = order['plan_name']
             context.bot_data['target_days'] = order['plan_days']
             context.bot_data['order_id'] = order_id
-            # ثبت لاگ ادمین (تایید سفارش)
             admin_username = update.effective_user.username or str(update.effective_user.id)
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
             db_execute("INSERT INTO admin_logs (admin_id, action, order_id, user_id, details, date) VALUES (%s, %s, %s, %s, %s, %s)", 
@@ -684,14 +681,7 @@ async def admin_panel_actions(update: Update, context: ContextTypes.DEFAULT_TYPE
     query = update.callback_query
     await query.answer()
     if query.data == "admin_panel_back":
-        keyboard = [
-            [InlineKeyboardButton("👥 مدیریت ادمین‌ها", callback_data="admin_manage_admins"), InlineKeyboardButton("🚫 مدیریت بن", callback_data="admin_manage_ban")],
-            [InlineKeyboardButton("🔎 پیگیری سفارش", callback_data="admin_track_order"), InlineKeyboardButton("💰 مدیریت کیف پول", callback_data="admin_wallet_manage")],
-            [InlineKeyboardButton("📢 پیام همگانی", callback_data="admin_broadcast"), InlineKeyboardButton("🔍 جستجوی کاربر", callback_data="admin_search")],
-            [InlineKeyboardButton("📊 لاگ فعالیت ادمین‌ها", callback_data="admin_activity_log")],
-            [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="admin_back_to_main")]
-        ]
-        await query.edit_message_text("👑 <b>پنل مدیریت Vexora</b>\n\nلطفاً یکی از گزینه‌های زیر را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+        await admin_panel(update, context)
     elif query.data == "admin_back_to_main":
         context.user_data.clear()
         await query.edit_message_text("🏠 برای بازگشت به منوی اصلی، دستور /start را بزنید.")
@@ -1059,20 +1049,22 @@ def main():
     app.add_handler(CommandHandler("admin", admin_panel))
     
     # --- هندلرهای خاص (اولویت بالاتر) ---
+    app.add_handler(CallbackQueryHandler(admin_manage_admins, pattern="^admin_manage_admins$"))
+    app.add_handler(CallbackQueryHandler(admin_manage_ban, pattern="^admin_manage_ban$"))
+    app.add_handler(CallbackQueryHandler(admin_activity_log, pattern="^admin_activity_log$"))
+    app.add_handler(CallbackQueryHandler(view_log_order, pattern="^view_log_order_"))
     app.add_handler(CallbackQueryHandler(wallet_manage_action, pattern="^wallet_(add|sub|zero)$"))
     app.add_handler(CallbackQueryHandler(admin_action, pattern="^(approve_order_|reject_order_|charge_approve_)"))
     app.add_handler(CallbackQueryHandler(del_admin_button, pattern="^del_admin_"))
     app.add_handler(CallbackQueryHandler(admin_list_admins, pattern="^admin_list_admins$"))
     app.add_handler(CallbackQueryHandler(admin_add_admin_prompt, pattern="^admin_add_admin$"))
-    app.add_handler(CallbackQueryHandler(admin_panel_actions, pattern="^admin_"))
     app.add_handler(CallbackQueryHandler(reply_ticket_callback, pattern="^reply_user_"))
     app.add_handler(CallbackQueryHandler(invoice_action, pattern="^invoice_"))
     app.add_handler(CallbackQueryHandler(ban_confirm_action, pattern="^(confirm_ban|cancel_ban)$"))
     app.add_handler(CallbackQueryHandler(open_ticket_callback, pattern="^open_ticket$"))
-    app.add_handler(CallbackQueryHandler(admin_manage_admins, pattern="^admin_manage_admins$"))
-    app.add_handler(CallbackQueryHandler(admin_manage_ban, pattern="^admin_manage_ban$"))
-    app.add_handler(CallbackQueryHandler(admin_activity_log, pattern="^admin_activity_log$"))
-    app.add_handler(CallbackQueryHandler(view_log_order, pattern="^view_log_order_"))
+    
+    # --- هندلر عمومی پنل ادمین (باید پایین‌تر باشه) ---
+    app.add_handler(CallbackQueryHandler(admin_panel_actions, pattern="^admin_"))
 
     # --- هندلرهای عمومی‌تر (بعد از خاص‌ها) ---
     app.add_handler(CallbackQueryHandler(plan_selected, pattern="^(plan_|renew_)"))
