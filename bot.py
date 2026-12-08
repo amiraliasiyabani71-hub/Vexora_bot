@@ -173,7 +173,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if user_data and user_data['is_banned'] == 1:
         await update.message.reply_text("⛔️ شما از ربات مسدود شده‌اید.")
         return
-    db_execute("INSERT INTO users (user_id, tg_username, balance) VALUES (%s, %s, 0) ON CONFLICT (user_id) DO NOTHING", (user.id, user.username))
+    # آپدیت یوزرنیم جدید در صورت تغییر
+    db_execute("""
+        INSERT INTO users (user_id, tg_username, balance) 
+        VALUES (%s, %s, 0) 
+        ON CONFLICT (user_id) 
+        DO UPDATE SET tg_username = EXCLUDED.tg_username
+    """, (user.id, user.username))
     await update.message.reply_text(WELCOME_BACK_MESSAGE, reply_markup=get_main_keyboard(), parse_mode="HTML")
 
 async def handle_main_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -510,7 +516,6 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
             db_execute("UPDATE users SET balance = 0 WHERE user_id = %s AND balance IS NULL", (user_id,))
             db_execute("UPDATE users SET balance = balance + %s WHERE user_id = %s", (charge_amount, user_id))
             await safe_edit_message(query, f"✅ شارژ {charge_amount:,} تومان تایید شد.")
-            admin_username = update.effective_user.username or str(update.effective_user.id)
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
             db_execute("INSERT INTO admin_logs (admin_id, action, order_id, user_id, details, date) VALUES (%s, %s, %s, %s, %s, %s)", 
                        (update.effective_user.id, 'تایید شارژ', order_id, user_id, f"مبلغ: {charge_amount:,} تومان", now))
@@ -528,7 +533,6 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.bot_data['target_plan'] = order['plan_name']
             context.bot_data['target_days'] = order['plan_days']
             context.bot_data['order_id'] = order_id
-            admin_username = update.effective_user.username or str(update.effective_user.id)
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
             db_execute("INSERT INTO admin_logs (admin_id, action, order_id, user_id, details, date) VALUES (%s, %s, %s, %s, %s, %s)", 
                        (update.effective_user.id, 'تایید سفارش', order_id, order['user_id'], f"پلن: {order['plan_name']}", now))
@@ -567,7 +571,6 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("📊 لاگ فعالیت ادمین‌ها", callback_data="admin_activity_log")],
         [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="admin_back_to_main")]
     ]
-    # 🔴 اصلاح اصلی: چک کردن اینکه از دستور اومده یا دکمه
     if update.callback_query:
         await update.callback_query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
     else:
@@ -659,6 +662,7 @@ async def admin_list_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
         res = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (admin_id,))
         uname = res['tg_username'] if res and res['tg_username'] else "ندارد"
         text += f"▪️ آیدی: <code>{admin_id}</code> | یوزرنیم: @{uname}\n"
+        # فقط ادمین اصلی می‌تواند دکمه حذف را ببیند
         if update.effective_user.id == ADMIN_ID and admin_id != ADMIN_ID:
             keyboard.append([InlineKeyboardButton(f"❌ حذف ادمین {admin_id}", callback_data=f"del_admin_{admin_id}")])
     keyboard.append([InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")])
@@ -671,8 +675,10 @@ async def del_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer("❌ فقط ادمین اصلی می‌تواند حذف کند!", show_alert=True)
         return
     admin_id_to_del = int(query.data.split("_")[2])
+    # حذف از دیتابیس
     db_execute("DELETE FROM admins WHERE user_id = %s", (admin_id_to_del,))
     await query.answer(f"✅ ادمین {admin_id_to_del} حذف شد.", show_alert=True)
+    # رفرش کردن لیست
     await admin_list_admins(update, context)
 
 async def admin_add_admin_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -687,7 +693,6 @@ async def admin_panel_actions(update: Update, context: ContextTypes.DEFAULT_TYPE
     await query.answer()
     
     if query.data == "admin_panel_back":
-        # 🔴 اصلاح: مستقیماً پنل رو دوباره می‌سازیم (بدون فراخوانی admin_panel)
         user_id = update.effective_user.id
         total_users = db_fetchone("SELECT COUNT(*) FROM users")['count']
         active_users = db_fetchone("SELECT COUNT(*) FROM users WHERE status = 'active'")['count']
@@ -923,17 +928,29 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_admin and context.bot_data.get('admin_searching'):
         try:
             input_val = text.strip()
-            if input_val.startswith("@"):
+            user_data = None
+            if input_val.isdigit():
+                user_data = db_fetchone("SELECT * FROM users WHERE user_id = %s", (int(input_val),))
+            elif input_val.startswith("@"):
                 user_data = db_fetchone("SELECT * FROM users WHERE tg_username = %s", (input_val.replace("@", ""),))
             else:
-                user_data = db_fetchone("SELECT * FROM users WHERE user_id = %s", (int(input_val),))
+                user_data = db_fetchone("SELECT * FROM users WHERE tg_username = %s", (input_val,))
+                
             if user_data:
-                msg = f"👤 <b>اطلاعات کاربر:</b>\nآیدی: {user_data['user_id']}\nیوزرنیم: @{user_data['tg_username'] if user_data['tg_username'] else 'ندارد'}\nنام کاربری سرویس: {user_data['username']}\nپلن: {user_data['plan']}\nوضعیت: {user_data['status']}\nموجودی: {user_data['balance']:,} تومان"
+                msg = (
+                    f"👤 <b>اطلاعات کاربر:</b>\n"
+                    f"آیدی: <code>{user_data['user_id']}</code>\n"
+                    f"یوزرنیم: @{user_data['tg_username'] if user_data['tg_username'] else 'ندارد'}\n"
+                    f"نام کاربری سرویس: <code>{user_data['username']}</code>\n"
+                    f"پلن: {user_data['plan']}\n"
+                    f"وضعیت: {user_data['status']}\n"
+                    f"موجودی: <code>{user_data['balance']:,} تومان</code>"
+                )
                 await update.message.reply_text(msg, parse_mode="HTML")
             else:
                 await update.message.reply_text("❌ کاربر پیدا نشد.")
-        except:
-            await update.message.reply_text("❌ مقدار نامعتبر.")
+        except Exception as e:
+            await update.message.reply_text(f"❌ خطا: {e}")
         context.bot_data['admin_searching'] = False
         return
     if is_admin and context.bot_data.get('admin_tracking'):
