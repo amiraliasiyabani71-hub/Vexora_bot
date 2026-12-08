@@ -546,6 +546,7 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if not db_fetchone("SELECT user_id FROM admins WHERE user_id = %s", (user_id,)):
         return
+    
     total_users = db_fetchone("SELECT COUNT(*) FROM users")['count']
     active_users = db_fetchone("SELECT COUNT(*) FROM users WHERE status = 'active'")['count']
     total_sales_result = db_fetchone("SELECT SUM(amount) FROM sales")
@@ -566,7 +567,11 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("📊 لاگ فعالیت ادمین‌ها", callback_data="admin_activity_log")],
         [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="admin_back_to_main")]
     ]
-    await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+    # 🔴 اصلاح اصلی: چک کردن اینکه از دستور اومده یا دکمه
+    if update.callback_query:
+        await update.callback_query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+    else:
+        await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
 
 async def admin_manage_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -680,8 +685,32 @@ async def admin_add_admin_prompt(update: Update, context: ContextTypes.DEFAULT_T
 async def admin_panel_actions(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
+    
     if query.data == "admin_panel_back":
-        await admin_panel(update, context)
+        # 🔴 اصلاح: مستقیماً پنل رو دوباره می‌سازیم (بدون فراخوانی admin_panel)
+        user_id = update.effective_user.id
+        total_users = db_fetchone("SELECT COUNT(*) FROM users")['count']
+        active_users = db_fetchone("SELECT COUNT(*) FROM users WHERE status = 'active'")['count']
+        total_sales_result = db_fetchone("SELECT SUM(amount) FROM sales")
+        total_sales = total_sales_result['sum'] if total_sales_result['sum'] else 0
+        total_admins = db_fetchone("SELECT COUNT(*) FROM admins")['count']
+        text = (
+            f"👑 <b>پنل مدیریت Vexora</b>\n\n"
+            f"📊 <b>آمار کلی:</b>\n"
+            f"👥 کل کاربران: <code>{total_users:,}</code> نفر\n"
+            f"✅ کاربران فعال: <code>{active_users:,}</code> نفر\n"
+            f"💰 کل فروش: <code>{total_sales:,} تومان</code>\n"
+            f"👑 تعداد ادمین‌ها: <code>{total_admins}</code> نفر\n"
+        )
+        keyboard = [
+            [InlineKeyboardButton("👥 مدیریت ادمین‌ها", callback_data="admin_manage_admins"), InlineKeyboardButton("🚫 مدیریت بن", callback_data="admin_manage_ban")],
+            [InlineKeyboardButton("🔎 پیگیری سفارش", callback_data="admin_track_order"), InlineKeyboardButton("💰 مدیریت کیف پول", callback_data="admin_wallet_manage")],
+            [InlineKeyboardButton("📢 پیام همگانی", callback_data="admin_broadcast"), InlineKeyboardButton("🔍 جستجوی کاربر", callback_data="admin_search")],
+            [InlineKeyboardButton("📊 لاگ فعالیت ادمین‌ها", callback_data="admin_activity_log")],
+            [InlineKeyboardButton("🔙 بازگشت به منوی اصلی", callback_data="admin_back_to_main")]
+        ]
+        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+        
     elif query.data == "admin_back_to_main":
         context.user_data.clear()
         await query.edit_message_text("🏠 برای بازگشت به منوی اصلی، دستور /start را بزنید.")
