@@ -428,9 +428,48 @@ async def wallet_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif query.data == "wallet_back":
         await start(update, context)
 
+# --- تابع اصلاح‌شده handle_receipt ---
 async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
     step = context.user_data.get('buy_step')
     user = update.effective_user
+    
+    # 🔴 اولویت اول: اگر ادمین در حال ارسال کانفیگ (عکس QR) برای کاربره
+    if user.id == ADMIN_ID and context.bot_data.get('target_user'):
+        target_user = context.bot_data['target_user']
+        plan_name = context.bot_data.get('target_plan')
+        plan_days = context.bot_data.get('target_days', 30)
+        order_id = context.bot_data.get('order_id')
+        
+        photo_file_id = update.message.photo[-1].file_id
+        caption = update.message.caption  # لینک کانفیگ که ادمین توی کپشن نوشته
+        expire_date = (datetime.datetime.now() + datetime.timedelta(days=plan_days)).strftime("%Y-%m-%d")
+        
+        # ارسال عکس + کپشن برای کاربر
+        await context.bot.send_photo(
+            chat_id=target_user,
+            photo=photo_file_id,
+            caption=f"🎉 <b>اشتراک شما فعال شد!</b>\n\n{caption if caption else 'کانفیگ شما (اسکن کنید)'}\n\nتاریخ انقضا: {expire_date}",
+            parse_mode="HTML"
+        )
+        
+        # ذخیره در دیتابیس
+        db_execute("UPDATE users SET username = %s, plan = %s, config = %s, status = %s, expire_date = %s WHERE user_id = %s", 
+                   (context.bot_data.get('target_username'), plan_name, caption, 'active', expire_date, target_user))
+        
+        if order_id:
+            db_execute("DELETE FROM pending_orders WHERE id = %s", (order_id,))
+        
+        await update.message.reply_text("✅ کانفیگ (عکس + کپشن) برای کاربر ارسال شد.")
+        
+        # پاک کردن حافظه
+        context.bot_data['target_user'] = None
+        context.bot_data['target_username'] = None
+        context.bot_data['target_plan'] = None
+        context.bot_data['target_days'] = None
+        context.bot_data['order_id'] = None
+        return
+    
+    # 🔴 حالت دوم: پردازش رسیدهای عادی (شارژ یا خرید)
     if step in ['payment', 'wallet_receipt'] and update.message.photo:
         photo_file_id = update.message.photo[-1].file_id
         if step == 'wallet_receipt':
@@ -662,7 +701,6 @@ async def admin_list_admins(update: Update, context: ContextTypes.DEFAULT_TYPE):
         res = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (admin_id,))
         uname = res['tg_username'] if res and res['tg_username'] else "ندارد"
         text += f"▪️ آیدی: <code>{admin_id}</code> | یوزرنیم: @{uname}\n"
-        # فقط ادمین اصلی می‌تواند دکمه حذف را ببیند
         if update.effective_user.id == ADMIN_ID and admin_id != ADMIN_ID:
             keyboard.append([InlineKeyboardButton(f"❌ حذف ادمین {admin_id}", callback_data=f"del_admin_{admin_id}")])
     keyboard.append([InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_panel_back")])
@@ -675,10 +713,8 @@ async def del_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer("❌ فقط ادمین اصلی می‌تواند حذف کند!", show_alert=True)
         return
     admin_id_to_del = int(query.data.split("_")[2])
-    # حذف از دیتابیس
     db_execute("DELETE FROM admins WHERE user_id = %s", (admin_id_to_del,))
     await query.answer(f"✅ ادمین {admin_id_to_del} حذف شد.", show_alert=True)
-    # رفرش کردن لیست
     await admin_list_admins(update, context)
 
 async def admin_add_admin_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE):
