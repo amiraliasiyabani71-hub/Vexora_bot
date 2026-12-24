@@ -52,24 +52,35 @@ conn.commit()
 cur.execute("UPDATE users SET balance = 0 WHERE balance IS NULL"); conn.commit()
 cur.execute("INSERT INTO admins (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (ADMIN_ID,)); conn.commit()
 
+# --- پلن‌های پیش‌فرض (به‌روز شده) ---
 DEFAULT_PLANS = {
     "plan_10":  {"name": "10 گیگ - 30 روزه", "days": 30, "price_toman": 65000,  "plan_type": "vpn"},
     "plan_20":  {"name": "20 گیگ - 30 روزه", "days": 30, "price_toman": 90000,  "plan_type": "vpn"},
     "plan_30":  {"name": "30 گیگ - 30 روزه", "days": 30, "price_toman": 110000, "plan_type": "vpn"},
+    "plan_40":  {"name": "40 گیگ - 30 روزه", "days": 30, "price_toman": 135000, "plan_type": "vpn"},
     "plan_50":  {"name": "50 گیگ - 30 روزه", "days": 30, "price_toman": 155000, "plan_type": "vpn"},
     "plan_100": {"name": "100 گیگ - 60 روزه", "days": 60, "price_toman": 250000, "plan_type": "vpn"},
-    "game_10":  {"name": "🎮 گیمینگ 10 گیگ - 30 روزه",  "days": 30, "price_toman": 50000,  "plan_type": "gaming"},
-    "game_20":  {"name": "🎮 گیمینگ 20 گیگ - 30 روزه",  "days": 30, "price_toman": 100000, "plan_type": "gaming"},
-    "game_30":  {"name": "🎮 گیمینگ 30 گیگ - 30 روزه",  "days": 30, "price_toman": 150000, "plan_type": "gaming"},
-    "game_40":  {"name": "🎮 گیمینگ 40 گیگ - 30 روزه",  "days": 30, "price_toman": 200000, "plan_type": "gaming"},
-    "game_50":  {"name": "🎮 گیمینگ 50 گیگ - 30 روزه",  "days": 30, "price_toman": 250000, "plan_type": "gaming"},
-    "game_100": {"name": "🎮 گیمینگ 100 گیگ - 60 روزه", "days": 60, "price_toman": 500000, "plan_type": "gaming"},
+    "game_10":  {"name": "🎮 گیمینگ 10 گیگ - 30 روزه",  "days": 30, "price_toman": 65000,  "plan_type": "gaming"},
+    "game_20":  {"name": "🎮 گیمینگ 20 گیگ - 30 روزه",  "days": 30, "price_toman": 115000, "plan_type": "gaming"},
+    "game_30":  {"name": "🎮 گیمینگ 30 گیگ - 30 روزه",  "days": 30, "price_toman": 165000, "plan_type": "gaming"},
+    "game_40":  {"name": "🎮 گیمینگ 40 گیگ - 30 روزه",  "days": 30, "price_toman": 215000, "plan_type": "gaming"},
+    "game_50":  {"name": "🎮 گیمینگ 50 گیگ - 30 روزه",  "days": 30, "price_toman": 265000, "plan_type": "gaming"},
+    "game_100": {"name": "🎮 گیمینگ 100 گیگ - 60 روزه", "days": 60, "price_toman": 515000, "plan_type": "gaming"},
 }
 
 if db_fetchone("SELECT COUNT(*) AS c FROM plans")['c'] == 0:
     for k, p in DEFAULT_PLANS.items():
         db_execute("INSERT INTO plans (plan_key, name, days, price_toman, price_rial, plan_type) VALUES (%s,%s,%s,%s,%s,%s)",
                    (k, p['name'], p['days'], p['price_toman'], p['price_toman']*10, p['plan_type']))
+else:
+    # آپدیت قیمت‌های جدید اگه دیتابیس از قبل موجود بود
+    for k, p in DEFAULT_PLANS.items():
+        db_execute("UPDATE plans SET price_toman=%s, price_rial=%s WHERE plan_key=%s AND name=%s",
+                   (p['price_toman'], p['price_toman']*10, k, p['name']))
+    # اضافه کردن پلن ۴۰ گیگ VPN اگه نبود
+    if not get_plan_exists := db_fetchone("SELECT plan_key FROM plans WHERE plan_key='plan_40'"):
+        db_execute("INSERT INTO plans (plan_key, name, days, price_toman, price_rial, plan_type) VALUES (%s,%s,%s,%s,%s,%s)",
+                   ("plan_40", "40 گیگ - 30 روزه", 30, 135000, 1350000, "vpn"))
 
 for k, v in {"custom_vpn_price_per_gb": "3000", "custom_gaming_price_per_gb": "4500", "custom_min_gb": "150", "custom_days": "30"}.items():
     db_execute("INSERT INTO settings (key, value) VALUES (%s,%s) ON CONFLICT (key) DO NOTHING", (k, v))
@@ -93,6 +104,11 @@ def get_plan(plan_key):
 
 def generate_order_code():
     return "VX" + str(random.randint(100000, 999999))
+
+def extract_gb_from_plan_name(plan_name):
+    import re
+    m = re.search(r'(\d+)\s*گیگ', plan_name)
+    return int(m.group(1)) if m else 0
 
 WELCOME_BACK_MESSAGE = """
 🏠 <b>به منوی اصلی Vexora خوش آمدید!</b>
@@ -361,6 +377,13 @@ async def wallet_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await back_to_menu(update, context, is_callback=True)
 
 async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # اگه ادمین هست و منتظر کانفیگه → برو به handle_admin_config
+    uid = update.effective_user.id
+    is_admin = db_fetchone("SELECT user_id FROM admins WHERE user_id = %s", (uid,)) is not None
+    if is_admin and context.user_data.get('target_user'):
+        await handle_admin_config(update, context)
+        return
+
     step = context.user_data.get('buy_step')
     user = update.effective_user
     if step not in ['payment', 'wallet_receipt'] or not update.message.photo:
@@ -401,6 +424,53 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"✅ <b>رسید شما دریافت شد.</b>\n\n🔖 کد پیگیری: <code>{context.user_data.get('order_code','---')}</code>\n\n📤 جهت بررسی به مدیریت ارسال شد. پس از تایید، کانفیگ ارسال می‌شود.\n\n🚀 <b>Vexora | سرعت، امنیت، آزادی</b>",
         parse_mode="HTML", reply_markup=get_main_keyboard())
     context.user_data['buy_step'] = 'none'
+
+async def handle_admin_config(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """هندلر وقتی ادمین عکس QR + کپشن (کانفیگ) می‌فرسته"""
+    target = context.user_data.get('target_user')
+    username = context.user_data.get('target_username')
+    plan_name = context.user_data.get('target_plan')
+    plan_days = context.user_data.get('target_days', 30)
+    order_id = context.user_data.get('order_id')
+    order_code = context.user_data.get('target_order_code', '---')
+    caption_text = (update.message.caption or "").strip()
+    photo = update.message.photo[-1].file_id if update.message.photo else None
+
+    if not caption_text:
+        await update.message.reply_text("⚠️ لطفاً کانفیگ را در کپشن عکس بفرستید (عکس + کپشن).")
+        return
+
+    if not photo:
+        await update.message.reply_text("⚠️ لطفاً عکس QR را همراه با کپشن بفرستید.")
+        return
+
+    expire_date = (datetime.datetime.now() + datetime.timedelta(days=plan_days)).strftime("%Y-%m-%d")
+    gb = extract_gb_from_plan_name(plan_name)
+
+    user_caption = (
+        f"✅ سرویس شما آماده شد!\n\n"
+        f"▪️ نام سرویس: {username}\n"
+        f"▪️ نوع سرویس: اشتراک وی پی ان 🔒\n"
+        f"▪️ حجم: {gb} گیگابایت\n"
+        f"▪️ مدت زمان: {plan_days} روز\n"
+        f"▪️ تعداد کاربر: نامحدود\n\n"
+        f"🔗 لینک اشتراک:\n{caption_text}\n\n"
+        f"🔖 کد پیگیری: {order_code}\n"
+        f"📅 تاریخ انقضا: {expire_date}"
+    )
+
+    await context.bot.send_photo(chat_id=target, photo=photo, caption=user_caption, parse_mode="HTML")
+    db_execute("UPDATE users SET username = %s, plan = %s, config = %s, status = %s, expire_date = %s WHERE user_id = %s",
+               (username, plan_name, caption_text, 'active', expire_date, target))
+    if order_id:
+        db_execute("DELETE FROM pending_orders WHERE id = %s", (order_id,))
+    await update.message.reply_text("✅ کانفیگ (عکس + کپشن) برای کاربر ارسال شد.")
+    context.user_data['target_user'] = None
+    context.user_data['target_username'] = None
+    context.user_data['target_plan'] = None
+    context.user_data['target_days'] = None
+    context.user_data['order_id'] = None
+    context.user_data['target_order_code'] = None
 
 async def safe_edit_message(query, text, parse_mode="HTML"):
     try:
@@ -536,12 +606,6 @@ async def admin_panel_actions(update: Update, context: ContextTypes.DEFAULT_TYPE
     await q.answer()
     if q.data == "admin_back":
         await q.edit_message_text("👑 لطفاً دستور /admin را بزنید تا به منو برگردید.")
-    elif q.data == "admin_price_menu":
-        await admin_price_menu(update, context)
-    elif q.data == "price_panel_vpn":
-        await price_panel(update, context, "vpn")
-    elif q.data == "price_panel_gaming":
-        await price_panel(update, context, "gaming")
     elif q.data == "admin_broadcast":
         await q.edit_message_text("📢 متن پیام همگانی را بفرستید:", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]))
         context.user_data['admin_broadcasting'] = True
@@ -717,6 +781,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if is_admin and context.user_data.get('target_user'):
+        # اگه ادمین متن کانفیگ فرستاد (بدون عکس)
         target = context.user_data['target_user']
         username = context.user_data.get('target_username')
         plan_name = context.user_data.get('target_plan')
@@ -931,14 +996,14 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
         oid = int(q.data.split("_")[2])
         o = db_fetchone("SELECT user_id, service_username, plan_name, plan_days, order_code FROM pending_orders WHERE id = %s", (oid,))
         if o:
-            await safe_edit_message(q, "✅ تایید شد. حالا لینک کانفیگ را بفرستید (متن):")
+            await safe_edit_message(q, "✅ تایید شد. حالا عکس QR + کپشن (لینک کانفیگ) را بفرستید:")
             context.user_data['target_user'] = o['user_id']
             context.user_data['target_username'] = o['service_username']
             context.user_data['target_plan'] = o['plan_name']
             context.user_data['target_days'] = o['plan_days']
             context.user_data['order_id'] = oid
             context.user_data['target_order_code'] = o['order_code'] or '---'
-            await context.bot.send_message(chat_id=update.effective_user.id, text="👇 حالا لینک کانفیگ را بفرستید:")
+            await context.bot.send_message(chat_id=update.effective_user.id, text="👇 حالا عکس QR را با کپشن (لینک کانفیگ) بفرستید:")
     elif q.data.startswith("reject_order_"):
         oid = int(q.data.split("_")[2])
         o = db_fetchone("SELECT user_id FROM pending_orders WHERE id = %s", (oid,))
@@ -971,9 +1036,6 @@ async def custom_gb_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 async def price_edit_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await admin_edit_price(update, context)
-
-async def renew_plan_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await plan_selected(update, context)
 
 app_flask = Flask(__name__)
 @app_flask.route('/')
