@@ -67,7 +67,6 @@ DEFAULT_PLANS = {
     "game_100": {"name": "🎮 گیمینگ 100 گیگ - 60 روزه", "days": 60, "price_toman": 515000, "plan_type": "gaming"},
 }
 
-# --- همیشه پلن‌ها رو insert یا آپدیت کن ---
 for k, p in DEFAULT_PLANS.items():
     db_execute(
         "INSERT INTO plans (plan_key, name, days, price_toman, price_rial, plan_type) VALUES (%s,%s,%s,%s,%s,%s) "
@@ -382,7 +381,13 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await handle_admin_config(update, context)
         return
 
-    if not update.message.photo:
+    photo = None
+    if update.message.photo:
+        photo = update.message.photo[-1].file_id
+    elif update.message.document and update.message.document.mime_type and update.message.document.mime_type.startswith("image/"):
+        photo = update.message.document.file_id
+
+    if not photo:
         return
 
     step = context.user_data.get('buy_step')
@@ -397,7 +402,6 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("⚠️ لطفاً اول از منوی «🛒 خرید اشتراک» یا «💳 کیف پول» شروع کن.")
             return
 
-    photo = update.message.photo[-1].file_id
     if step == 'wallet_receipt':
         amt = context.user_data.get('charge_amount', 0)
         conn = db_pool.getconn(); cur = conn.cursor()
@@ -455,7 +459,12 @@ async def handle_admin_config(update: Update, context: ContextTypes.DEFAULT_TYPE
     order_id = context.user_data.get('order_id')
     order_code = context.user_data.get('target_order_code', '---')
     caption_text = (update.message.caption or "").strip()
-    photo = update.message.photo[-1].file_id if update.message.photo else None
+
+    photo = None
+    if update.message.photo:
+        photo = update.message.photo[-1].file_id
+    elif update.message.document and update.message.document.mime_type and update.message.document.mime_type.startswith("image/"):
+        photo = update.message.document.file_id
 
     if not caption_text:
         await update.message.reply_text("⚠️ لطفاً کانفیگ را در کپشن عکس بفرستید (عکس + کپشن).")
@@ -477,7 +486,7 @@ async def handle_admin_config(update: Update, context: ContextTypes.DEFAULT_TYPE
         f"🔖 کد پیگیری: {order_code}\n"
         f"📅 تاریخ انقضا: {expire_date}"
     )
-    await context.bot.send_photo(chat_id=target, photo=photo, caption=user_caption, parse_mode="HTML")
+    await context.bot.send_photo(chat_id=target, photo=photo, caption=user_caption[:1024], parse_mode="HTML")
     db_execute("UPDATE users SET username = %s, plan = %s, config = %s, status = %s, expire_date = %s WHERE user_id = %s",
                (username, plan_name, caption_text, 'active', expire_date, target))
     if order_id:
@@ -1088,7 +1097,7 @@ def main():
     app.add_handler(CallbackQueryHandler(wallet_callbacks, pattern="^wallet_"))
     app.add_handler(CallbackQueryHandler(payment_method_selected, pattern="^pay_"))
 
-    app.add_handler(MessageHandler(filters.PHOTO, handle_receipt))
+    app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_receipt))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
     app.job_queue.run_repeating(check_expiry, interval=21600, first=10)
     print("بات با موفقیت روشن شد!")
