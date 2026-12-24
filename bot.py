@@ -1,7 +1,7 @@
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup
 from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 from telegram.request import HTTPXRequest
-import random, string, datetime, threading, os
+import random, string, datetime, threading, os, re
 from flask import Flask
 import psycopg2, psycopg2.extras
 from psycopg2 import pool
@@ -52,7 +52,6 @@ conn.commit()
 cur.execute("UPDATE users SET balance = 0 WHERE balance IS NULL"); conn.commit()
 cur.execute("INSERT INTO admins (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (ADMIN_ID,)); conn.commit()
 
-# --- پلن‌های پیش‌فرض (به‌روز شده) ---
 DEFAULT_PLANS = {
     "plan_10":  {"name": "10 گیگ - 30 روزه", "days": 30, "price_toman": 65000,  "plan_type": "vpn"},
     "plan_20":  {"name": "20 گیگ - 30 روزه", "days": 30, "price_toman": 90000,  "plan_type": "vpn"},
@@ -68,19 +67,14 @@ DEFAULT_PLANS = {
     "game_100": {"name": "🎮 گیمینگ 100 گیگ - 60 روزه", "days": 60, "price_toman": 515000, "plan_type": "gaming"},
 }
 
-if db_fetchone("SELECT COUNT(*) AS c FROM plans")['c'] == 0:
-    for k, p in DEFAULT_PLANS.items():
-        db_execute("INSERT INTO plans (plan_key, name, days, price_toman, price_rial, plan_type) VALUES (%s,%s,%s,%s,%s,%s)",
-                   (k, p['name'], p['days'], p['price_toman'], p['price_toman']*10, p['plan_type']))
-else:
-    # آپدیت قیمت‌های جدید اگه دیتابیس از قبل موجود بود
-    for k, p in DEFAULT_PLANS.items():
-        db_execute("UPDATE plans SET price_toman=%s, price_rial=%s WHERE plan_key=%s AND name=%s",
-                   (p['price_toman'], p['price_toman']*10, k, p['name']))
-    # اضافه کردن پلن ۴۰ گیگ VPN اگه نبود
-    if not get_plan_exists := db_fetchone("SELECT plan_key FROM plans WHERE plan_key='plan_40'"):
-        db_execute("INSERT INTO plans (plan_key, name, days, price_toman, price_rial, plan_type) VALUES (%s,%s,%s,%s,%s,%s)",
-                   ("plan_40", "40 گیگ - 30 روزه", 30, 135000, 1350000, "vpn"))
+# --- همیشه پلن‌ها رو insert یا آپدیت کن ---
+for k, p in DEFAULT_PLANS.items():
+    db_execute(
+        "INSERT INTO plans (plan_key, name, days, price_toman, price_rial, plan_type) VALUES (%s,%s,%s,%s,%s,%s) "
+        "ON CONFLICT (plan_key) DO UPDATE SET name=EXCLUDED.name, days=EXCLUDED.days, "
+        "price_toman=EXCLUDED.price_toman, price_rial=EXCLUDED.price_rial, plan_type=EXCLUDED.plan_type",
+        (k, p['name'], p['days'], p['price_toman'], p['price_toman']*10, p['plan_type'])
+    )
 
 for k, v in {"custom_vpn_price_per_gb": "3000", "custom_gaming_price_per_gb": "4500", "custom_min_gb": "150", "custom_days": "30"}.items():
     db_execute("INSERT INTO settings (key, value) VALUES (%s,%s) ON CONFLICT (key) DO NOTHING", (k, v))
@@ -106,7 +100,6 @@ def generate_order_code():
     return "VX" + str(random.randint(100000, 999999))
 
 def extract_gb_from_plan_name(plan_name):
-    import re
     m = re.search(r'(\d+)\s*گیگ', plan_name)
     return int(m.group(1)) if m else 0
 
@@ -149,10 +142,10 @@ FAQ_MESSAGE = """
 
 def get_main_keyboard():
     return ReplyKeyboardMarkup([
-        ["🛒 خرید اشتراک", "🎮 خرید سرور گیمینگ"],
-        ["🔄 تمدید اشتراک", "👤 پنل کاربری"],
-        ["💳 کیف پول", "📚 راهنمای اتصال"],
-        ["📞 ارتباط با پشتیبانی", "🔙 بازگشت به منو"]
+        ["🛒 خرید اشتراک", "🔄 تمدید اشتراک"],
+        ["👤 پنل کاربری", "💳 کیف پول"],
+        ["📚 راهنمای اتصال", "📞 ارتباط با پشتیبانی"],
+        ["🔙 بازگشت به منو"]
     ], resize_keyboard=True)
 
 def get_buy_keyboard():
@@ -175,18 +168,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     db_execute("INSERT INTO users (user_id, tg_username, balance) VALUES (%s,%s,0) ON CONFLICT (user_id) DO NOTHING", (user.id, user.username))
     await update.message.reply_text(WELCOME_BACK_MESSAGE, reply_markup=get_main_keyboard(), parse_mode="HTML")
-
-async def show_plans_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, plan_type):
-    plans = get_plans(plan_type)
-    keyboard = [[InlineKeyboardButton(f"{p['name']} | {p['price_toman']:,} تومان", callback_data=k)] for k, p in plans.items()]
-    if plan_type == "gaming":
-        keyboard.append([InlineKeyboardButton("✏️ حجم دلخواه (بالای ۱۵۰ گیگ)", callback_data="custom_gaming_start")])
-        title = "🎮 لطفاً یکی از پلن‌های گیمینگ را انتخاب کنید:"
-    else:
-        keyboard.append([InlineKeyboardButton("✏️ حجم دلخواه VPN (بالای ۱۵۰ گیگ)", callback_data="custom_vpn_start")])
-        title = "لطفاً یکی از پلن‌های VPN را انتخاب کنید:"
-    await update.message.reply_text(title, reply_markup=get_buy_keyboard())
-    await update.message.reply_text("👇", reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def handle_main_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
@@ -226,9 +207,27 @@ async def handle_main_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
         keyboard.append([InlineKeyboardButton("🔙 بازگشت", callback_data="wallet_back")])
         await update.message.reply_text("🔄 <b>کدام اشتراک را می‌خواهید تمدید کنید؟</b>", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
     elif text == "🛒 خرید اشتراک":
-        await show_plans_menu(update, context, "vpn")
-    elif text == "🎮 خرید سرور گیمینگ":
-        await show_plans_menu(update, context, "gaming")
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("🛒 اشتراک VPN", callback_data="buy_vpn_menu")],
+            [InlineKeyboardButton("🎮 سرور گیمینگ", callback_data="buy_gaming_menu")]
+        ])
+        await update.message.reply_text("🛒 <b>کدوم سرویس رو می‌خوای بخری؟</b>", reply_markup=kb, parse_mode="HTML")
+
+async def buy_type_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    await q.answer()
+    if q.data == "buy_vpn_menu":
+        plans = get_plans("vpn")
+        kb = [[InlineKeyboardButton(f"{p['name']} | {p['price_toman']:,} تومان", callback_data=k)] for k, p in plans.items()]
+        kb.append([InlineKeyboardButton("✏️ حجم دلخواه VPN (بالای ۱۵۰ گیگ)", callback_data="custom_vpn_start")])
+        kb.append([InlineKeyboardButton("🔙 بازگشت", callback_data="wallet_back")])
+        await q.edit_message_text("🛒 <b>پلن‌های VPN</b>\n\nیکی رو انتخاب کن:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="HTML")
+    elif q.data == "buy_gaming_menu":
+        plans = get_plans("gaming")
+        kb = [[InlineKeyboardButton(f"{p['name']} | {p['price_toman']:,} تومان", callback_data=k)] for k, p in plans.items()]
+        kb.append([InlineKeyboardButton("✏️ حجم دلخواه گیمینگ (بالای ۱۵۰ گیگ)", callback_data="custom_gaming_start")])
+        kb.append([InlineKeyboardButton("🔙 بازگشت", callback_data="wallet_back")])
+        await q.edit_message_text("🎮 <b>پلن‌های گیمینگ</b>\n\nیکی رو انتخاب کن:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="HTML")
 
 async def plan_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
@@ -377,17 +376,27 @@ async def wallet_callbacks(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await back_to_menu(update, context, is_callback=True)
 
 async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # اگه ادمین هست و منتظر کانفیگه → برو به handle_admin_config
     uid = update.effective_user.id
     is_admin = db_fetchone("SELECT user_id FROM admins WHERE user_id = %s", (uid,)) is not None
     if is_admin and context.user_data.get('target_user'):
         await handle_admin_config(update, context)
         return
 
+    if not update.message.photo:
+        return
+
     step = context.user_data.get('buy_step')
     user = update.effective_user
-    if step not in ['payment', 'wallet_receipt'] or not update.message.photo:
-        return
+
+    if step not in ['payment', 'wallet_receipt']:
+        if context.user_data.get('charge_amount'):
+            step = 'wallet_receipt'
+        elif context.user_data.get('selected_plan'):
+            step = 'payment'
+        else:
+            await update.message.reply_text("⚠️ لطفاً اول از منوی «🛒 خرید اشتراک» یا «💳 کیف پول» شروع کن.")
+            return
+
     photo = update.message.photo[-1].file_id
     if step == 'wallet_receipt':
         amt = context.user_data.get('charge_amount', 0)
@@ -415,18 +424,30 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         db_execute("INSERT INTO sales (user_id, amount, plan_name, date) VALUES (%s,%s,%s,%s)",
                    (user.id, plan['price_toman'], plan['name'], now))
+
+    sent_count = 0
     for admin in db_fetchall("SELECT user_id FROM admins"):
         try:
-            await context.bot.send_photo(chat_id=admin['user_id'], photo=photo, caption=admin_text, reply_markup=kb, parse_mode="HTML")
+            await context.bot.send_photo(chat_id=admin['user_id'], photo=photo, caption=admin_text[:1024], reply_markup=kb, parse_mode="HTML")
+            sent_count += 1
         except Exception as e:
-            print(f"Error: {e}")
+            print(f"Error sending photo to admin {admin['user_id']}: {e}")
+            try:
+                await context.bot.send_message(chat_id=admin['user_id'], text=admin_text, reply_markup=kb, parse_mode="HTML")
+                sent_count += 1
+            except Exception as e2:
+                print(f"Error sending text to admin {admin['user_id']}: {e2}")
+
+    if sent_count == 0:
+        await update.message.reply_text("⚠️ خطا در ارسال به ادمین. لطفاً با پشتیبانی تماس بگیرید.")
+        return
+
     await update.message.reply_text(
         f"✅ <b>رسید شما دریافت شد.</b>\n\n🔖 کد پیگیری: <code>{context.user_data.get('order_code','---')}</code>\n\n📤 جهت بررسی به مدیریت ارسال شد. پس از تایید، کانفیگ ارسال می‌شود.\n\n🚀 <b>Vexora | سرعت، امنیت، آزادی</b>",
         parse_mode="HTML", reply_markup=get_main_keyboard())
     context.user_data['buy_step'] = 'none'
 
 async def handle_admin_config(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """هندلر وقتی ادمین عکس QR + کپشن (کانفیگ) می‌فرسته"""
     target = context.user_data.get('target_user')
     username = context.user_data.get('target_username')
     plan_name = context.user_data.get('target_plan')
@@ -439,14 +460,12 @@ async def handle_admin_config(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not caption_text:
         await update.message.reply_text("⚠️ لطفاً کانفیگ را در کپشن عکس بفرستید (عکس + کپشن).")
         return
-
     if not photo:
         await update.message.reply_text("⚠️ لطفاً عکس QR را همراه با کپشن بفرستید.")
         return
 
     expire_date = (datetime.datetime.now() + datetime.timedelta(days=plan_days)).strftime("%Y-%m-%d")
     gb = extract_gb_from_plan_name(plan_name)
-
     user_caption = (
         f"✅ سرویس شما آماده شد!\n\n"
         f"▪️ نام سرویس: {username}\n"
@@ -458,7 +477,6 @@ async def handle_admin_config(update: Update, context: ContextTypes.DEFAULT_TYPE
         f"🔖 کد پیگیری: {order_code}\n"
         f"📅 تاریخ انقضا: {expire_date}"
     )
-
     await context.bot.send_photo(chat_id=target, photo=photo, caption=user_caption, parse_mode="HTML")
     db_execute("UPDATE users SET username = %s, plan = %s, config = %s, status = %s, expire_date = %s WHERE user_id = %s",
                (username, plan_name, caption_text, 'active', expire_date, target))
@@ -781,7 +799,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if is_admin and context.user_data.get('target_user'):
-        # اگه ادمین متن کانفیگ فرستاد (بدون عکس)
         target = context.user_data['target_user']
         username = context.user_data.get('target_username')
         plan_name = context.user_data.get('target_plan')
@@ -1065,6 +1082,7 @@ def main():
     app.add_handler(CallbackQueryHandler(ban_confirm_action, pattern="^(confirm_ban|cancel_ban)$"))
     app.add_handler(CallbackQueryHandler(open_ticket_callback, pattern="^open_ticket$"))
     app.add_handler(CallbackQueryHandler(custom_gb_callback, pattern="^custom_(gaming|vpn)_start$"))
+    app.add_handler(CallbackQueryHandler(buy_type_selected, pattern="^buy_(vpn|gaming)_menu$"))
     app.add_handler(CallbackQueryHandler(plan_selected, pattern="^(plan_|renew_|game_)"))
     app.add_handler(CallbackQueryHandler(handle_username, pattern="^(auto_username|manual_username|wallet_back)$"))
     app.add_handler(CallbackQueryHandler(wallet_callbacks, pattern="^wallet_"))
