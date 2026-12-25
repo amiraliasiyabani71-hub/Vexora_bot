@@ -248,7 +248,6 @@ async def plan_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text("❌ خطا در پیدا کردن پلن.")
         return
     context.user_data['selected_plan'] = plan
-    context.user_data['order_code'] = generate_order_code()
     context.user_data['buy_step'] = 'username'
     if is_renew:
         await ask_payment_method(update, context)
@@ -341,7 +340,6 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
                 await q.edit_message_text("❌ خطا: پلن انتخاب نشده. لطفاً دوباره از منوی خرید اقدام کنید.")
                 return
             username = context.user_data.get('username', 'تمدید')
-            order_code = context.user_data.get('order_code', generate_order_code())
             r = db_fetchone("SELECT balance FROM users WHERE user_id = %s", (user_id,))
             bal = r['balance'] if r and r['balance'] is not None else 0
             if bal >= plan['price_toman']:
@@ -350,8 +348,8 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
                 db_execute("INSERT INTO sales (user_id, amount, plan_name, date) VALUES (%s,%s,%s,%s)",
                            (user_id, plan['price_toman'], plan['name'], now))
                 conn = db_pool.getconn(); cur = conn.cursor()
-                cur.execute("INSERT INTO pending_orders (order_code, user_id, service_username, plan_name, plan_days, type) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
-                            (order_code, user_id, username, plan['name'], plan['days'], 'buy'))
+                cur.execute("INSERT INTO pending_orders (user_id, service_username, plan_name, plan_days, type) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+                            (user_id, username, plan['name'], plan['days'], 'buy'))
                 oid = cur.fetchone()[0]; conn.commit(); cur.close(); db_pool.putconn(conn)
                 ui = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (user_id,))
                 tgu = ui['tg_username'] if ui else 'ندارد'
@@ -566,14 +564,10 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     total_admins = db_fetchone("SELECT COUNT(*) FROM admins")['count']
     text = (f"👑 <b>پنل مدیریت Vexora</b>\n\n📊 <b>آمار کلی:</b>\n👥 کل کاربران: <code>{total:,}</code> نفر\n✅ کاربران فعال: <code>{active:,}</code> نفر\n💰 کل فروش: <code>{total_sales:,} تومان</code>\n👑 تعداد ادمین‌ها: <code>{total_admins}</code> نفر\n")
     keyboard = [
-        [InlineKeyboardButton("👥 لیست ادمین‌ها و حذف", callback_data="admin_list_admins")],
-        [InlineKeyboardButton("➕ افزودن ادمین جدید", callback_data="admin_add_admin")],
-        [InlineKeyboardButton("📢 ارسال پیام همگانی", callback_data="admin_broadcast")],
-        [InlineKeyboardButton("🔍 جستجوی کاربر", callback_data="admin_search")],
-        [InlineKeyboardButton("🔎 پیگیری سفارش", callback_data="admin_track_order")],
-        [InlineKeyboardButton("💰 مدیریت کیف پول", callback_data="admin_wallet_manage")],
-        [InlineKeyboardButton("💲 مدیریت قیمت‌ها", callback_data="admin_price_menu")],
-        [InlineKeyboardButton("🚫 بن کردن کاربر", callback_data="admin_ban_user")],
+        [InlineKeyboardButton("👥 لیست ادمین‌ها", callback_data="admin_list_admins"), InlineKeyboardButton("➕ افزودن ادمین", callback_data="admin_add_admin")],
+        [InlineKeyboardButton("📢 پیام همگانی", callback_data="admin_broadcast"), InlineKeyboardButton("🔍 جستجوی کاربر", callback_data="admin_search")],
+        [InlineKeyboardButton("🔎 پیگیری سفارش", callback_data="admin_track_order"), InlineKeyboardButton("💰 مدیریت کیف پول", callback_data="admin_wallet_manage")],
+        [InlineKeyboardButton("💲 مدیریت قیمت‌ها", callback_data="admin_price_menu"), InlineKeyboardButton("🚫 بن کردن کاربر", callback_data="admin_ban_user")],
         [InlineKeyboardButton("✅ آنبن کردن کاربر", callback_data="admin_unban_user")]
     ]
     await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
