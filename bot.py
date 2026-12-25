@@ -41,7 +41,6 @@ def db_fetchall(query, params=()):
     finally:
         db_pool.putconn(conn)
 
-# --- ساخت جداول ---
 conn = db_pool.getconn(); cur = conn.cursor()
 cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, tg_username TEXT, username TEXT, plan TEXT, config TEXT, status TEXT, balance INTEGER DEFAULT 0, expire_date TEXT, is_banned INTEGER DEFAULT 0)''')
 cur.execute('''CREATE TABLE IF NOT EXISTS admins (user_id BIGINT PRIMARY KEY)''')
@@ -50,7 +49,6 @@ cur.execute('''CREATE TABLE IF NOT EXISTS pending_orders (id SERIAL PRIMARY KEY,
 cur.execute('''CREATE TABLE IF NOT EXISTS plans (plan_key TEXT PRIMARY KEY, name TEXT, days INTEGER, price_toman INTEGER, price_rial INTEGER, plan_type TEXT DEFAULT 'vpn', active INTEGER DEFAULT 1)''')
 cur.execute('''CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)''')
 
-# --- اضافه کردن ستون‌های جدید به جداول موجود (مهم!) ---
 cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS order_code TEXT")
 cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS plan_days INTEGER")
 cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS type TEXT")
@@ -59,18 +57,17 @@ cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS receipt_photo_i
 cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending'")
 cur.execute("ALTER TABLE plans ADD COLUMN IF NOT EXISTS plan_type TEXT DEFAULT 'vpn'")
 cur.execute("ALTER TABLE plans ADD COLUMN IF NOT EXISTS active INTEGER DEFAULT 1")
-
 conn.commit()
 cur.execute("UPDATE users SET balance = 0 WHERE balance IS NULL"); conn.commit()
 cur.execute("INSERT INTO admins (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (ADMIN_ID,)); conn.commit()
 
 DEFAULT_PLANS = {
-    "plan_10":  {"name": "10 گیگ - 30 روزه", "days": 30, "price_toman": 65000,  "plan_type": "vpn"},
-    "plan_20":  {"name": "20 گیگ - 30 روزه", "days": 30, "price_toman": 90000,  "plan_type": "vpn"},
-    "plan_30":  {"name": "30 گیگ - 30 روزه", "days": 30, "price_toman": 110000, "plan_type": "vpn"},
-    "plan_40":  {"name": "40 گیگ - 30 روزه", "days": 30, "price_toman": 135000, "plan_type": "vpn"},
-    "plan_50":  {"name": "50 گیگ - 30 روزه", "days": 30, "price_toman": 155000, "plan_type": "vpn"},
-    "plan_100": {"name": "100 گیگ - 60 روزه", "days": 60, "price_toman": 250000, "plan_type": "vpn"},
+    "plan_10":  {"name": "10 گیگ - 30 روزه", "days": 30, "price_toman": 55000,  "plan_type": "vpn"},
+    "plan_20":  {"name": "20 گیگ - 30 روزه", "days": 30, "price_toman": 75000,  "plan_type": "vpn"},
+    "plan_30":  {"name": "30 گیگ - 30 روزه", "days": 30, "price_toman": 105000, "plan_type": "vpn"},
+    "plan_40":  {"name": "40 گیگ - 30 روزه", "days": 30, "price_toman": 140000, "plan_type": "vpn"},
+    "plan_50":  {"name": "50 گیگ - 30 روزه", "days": 30, "price_toman": 170000, "plan_type": "vpn"},
+    "plan_100": {"name": "100 گیگ - 60 روزه", "days": 60, "price_toman": 310000, "plan_type": "vpn"},
     "game_10":  {"name": "🎮 گیمینگ 10 گیگ - 30 روزه",  "days": 30, "price_toman": 65000,  "plan_type": "gaming"},
     "game_20":  {"name": "🎮 گیمینگ 20 گیگ - 30 روزه",  "days": 30, "price_toman": 115000, "plan_type": "gaming"},
     "game_30":  {"name": "🎮 گیمینگ 30 گیگ - 30 روزه",  "days": 30, "price_toman": 165000, "plan_type": "gaming"},
@@ -151,7 +148,6 @@ FAQ_MESSAGE = """
 ✅ امکان بازگشت وجه در صورت حل نشدن مشکل از سمت ما وجود دارد.
 """
 
-# --- منوی اصلی: دکمه گیمینگ حذف شد ---
 def get_main_keyboard():
     return ReplyKeyboardMarkup([
         ["🛒 خرید اشتراک", "🔄 تمدید اشتراک"],
@@ -258,7 +254,7 @@ async def plan_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await ask_payment_method(update, context)
     else:
         await q.edit_message_text(
-            f"شما پلن <b>{plan['name']}</b> را انتخاب کردید.\n🔖 کد پیگیری: <code>{context.user_data['order_code']}</code>\n\nنام کاربری اشتراک خود را انتخاب کنید:",
+            f"شما پلن <b>{plan['name']}</b> را انتخاب کردید.\n\nنام کاربری اشتراک خود را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🎲 ساخت خودکار نام کاربری", callback_data="auto_username")],
                 [InlineKeyboardButton("✍️ وارد کردن نام کاربری دلخواه", callback_data="manual_username")],
@@ -282,15 +278,13 @@ async def handle_username(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def show_invoice(update: Update, context: ContextTypes.DEFAULT_TYPE):
     plan = context.user_data.get('selected_plan')
     username = context.user_data.get('username', 'نامشخص')
-    order_code = context.user_data.get('order_code', '---')
     if not plan:
         if update.callback_query:
             await update.callback_query.edit_message_text("❌ خطا: لطفاً دوباره تلاش کنید.")
         else:
             await update.message.reply_text("❌ خطا: لطفاً دوباره تلاش کنید.")
         return
-    text = (f"🧾 <b>فاکتور سفارش شما (پیش‌فاکتور)</b>\n\n"
-            f"🔖 <b>کد پیگیری:</b> <code>{order_code}</code>\n"
+    text = (f"🧾 <b>فاکتور سفارش شما</b>\n\n"
             f"▪️ <b>نام اشتراک:</b> {plan['name']}\n"
             f"▪️ <b>نام کاربری سرویس:</b> <code>{username}</code>\n\n"
             f"💰 <b>مبلغ قابل پرداخت:</b>\n<code>{plan['price_toman']:,} تومان</code> (معادل {plan['price_toman']*10:,} ریال)\n\n"
@@ -362,7 +356,7 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
                 ui = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (user_id,))
                 tgu = ui['tg_username'] if ui else 'ندارد'
                 admin_text = (f"🔔 <b>سفارش جدید (کیف پول)!</b>\n\n👤 <b>اطلاعات کاربر:</b>\n▪️ نام: {update.effective_user.first_name}\n▪️ یوزرنیم: @{tgu}\n▪️ آیدی: <code>{user_id}</code>\n\n"
-                              f"🧾 <b>جزئیات سفارش:</b>\n🔖 کد پیگیری: <code>{order_code}</code>\n▪️ شماره سفارش: <code>#{oid}</code>\n▪️ پلن: {plan['name']}\n▪️ نام کاربری سرویس: <code>{username}</code>\n▪️ مبلغ: {plan['price_toman']:,} تومان (از کیف پول)")
+                              f"🧾 <b>جزئیات سفارش:</b>\n▪️ شماره سفارش: <code>#{oid}</code>\n▪️ پلن: {plan['name']}\n▪️ نام کاربری سرویس: <code>{username}</code>\n▪️ مبلغ: {plan['price_toman']:,} تومان (از کیف پول)")
                 for admin in db_fetchall("SELECT user_id FROM admins"):
                     try:
                         await context.bot.send_message(chat_id=admin['user_id'], text=admin_text,
@@ -370,7 +364,7 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
                             parse_mode="HTML")
                     except Exception as e:
                         print(f"Error sending to admin: {e}")
-                await q.edit_message_text(f"✅ پرداخت انجام شد.\n🔖 کد پیگیری: <code>{order_code}</code>\n\nمنتظر تایید ادمین باشید.", parse_mode="HTML")
+                await q.edit_message_text("✅ پرداخت انجام شد. منتظر تایید ادمین باشید.", parse_mode="HTML")
             else:
                 await q.edit_message_text("❌ موجودی کافی نیست.")
         elif q.data == "pay_card":
@@ -393,9 +387,8 @@ async def process_card_payment(update: Update, context: ContextTypes.DEFAULT_TYP
                 await update.callback_query.edit_message_text(msg)
             return
         username = context.user_data.get('username', 'تمدید')
-        order_code = context.user_data.get('order_code', '---')
         context.user_data['buy_step'] = 'payment'
-        text = (f"📝 <b>سفارش:</b>\n🔖 کد پیگیری: <code>{order_code}</code>\n▪️ پلن: {plan['name']}\n▪️ نام کاربری: <code>{username}</code>\n▪️ مبلغ: <code>{plan['price_toman']:,} تومان</code> (معادل {plan['price_toman']*10:,} ریال)\n\n"
+        text = (f"📝 <b>سفارش:</b>\n▪️ پلن: {plan['name']}\n▪️ نام کاربری: <code>{username}</code>\n▪️ مبلغ: <code>{plan['price_toman']:,} تومان</code> (معادل {plan['price_toman']*10:,} ریال)\n\n"
                 f"💳 <b>کارت:</b>\n<code>{CARD_NUMBER}</code>\n👤 {CARD_NAME}\n\n⚠️ عکس رسید را بفرستید.")
         if is_message:
             await update.message.reply_text(text, parse_mode="HTML")
@@ -462,15 +455,14 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             plan = context.user_data['selected_plan']
             username = context.user_data.get('username', 'تمدید')
-            order_code = context.user_data.get('order_code', generate_order_code())
             conn = db_pool.getconn(); cur = conn.cursor()
-            cur.execute("INSERT INTO pending_orders (order_code, user_id, service_username, plan_name, plan_days, type, receipt_photo_id) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
-                        (order_code, user.id, username, plan['name'], plan['days'], 'buy', photo))
+            cur.execute("INSERT INTO pending_orders (user_id, service_username, plan_name, plan_days, type, receipt_photo_id) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
+                        (user.id, username, plan['name'], plan['days'], 'buy', photo))
             oid = cur.fetchone()[0]; conn.commit(); cur.close(); db_pool.putconn(conn)
             ui = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (user.id,))
             tgu = ui['tg_username'] if ui else 'ندارد'
             admin_text = (f"🔔 <b>سفارش جدید / رسید پرداخت</b>\n\n👤 <b>خریدار:</b>\n▪️ نام: {user.first_name}\n▪️ یوزرنیم: @{tgu}\n▪️ آیدی: <code>{user.id}</code>\n\n"
-                          f"🧾 <b>جزئیات:</b>\n🔖 کد پیگیری: <code>{order_code}</code>\n▪️ شماره سفارش: <code>#{oid}</code>\n▪️ پلن: {plan['name']}\n▪️ نام کاربری: <code>{username}</code>\n▪️ مبلغ: {plan['price_toman']:,} تومان")
+                          f"🧾 <b>جزئیات:</b>\n▪️ شماره سفارش: <code>#{oid}</code>\n▪️ پلن: {plan['name']}\n▪️ نام کاربری: <code>{username}</code>\n▪️ مبلغ: {plan['price_toman']:,} تومان")
             kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ تایید شد", callback_data=f"approve_order_{oid}")],
                                         [InlineKeyboardButton("❌ رد کردن", callback_data=f"reject_order_{oid}")]])
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -495,7 +487,7 @@ async def handle_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
 
         await update.message.reply_text(
-            f"✅ <b>رسید شما دریافت شد.</b>\n\n🔖 کد پیگیری: <code>{context.user_data.get('order_code','---')}</code>\n\n📤 جهت بررسی به مدیریت ارسال شد. پس از تایید، کانفیگ ارسال می‌شود.\n\n🚀 <b>Vexora | سرعت، امنیت، آزادی</b>",
+            "✅ <b>رسید شما دریافت شد.</b>\n\n📤 جهت بررسی به مدیریت ارسال شد. پس از تایید، کانفیگ ارسال می‌شود.\n\n🚀 <b>Vexora | سرعت، امنیت، آزادی</b>",
             parse_mode="HTML", reply_markup=get_main_keyboard())
         context.user_data['buy_step'] = 'none'
     except Exception as e:
@@ -509,7 +501,7 @@ async def handle_admin_config(update: Update, context: ContextTypes.DEFAULT_TYPE
         plan_name = context.user_data.get('target_plan')
         plan_days = context.user_data.get('target_days', 30)
         order_id = context.user_data.get('order_id')
-        order_code = context.user_data.get('target_order_code', '---')
+        custom_code = context.user_data.get('admin_order_code', '')
         caption_text = (update.message.caption or "").strip()
 
         photo = None
@@ -535,7 +527,7 @@ async def handle_admin_config(update: Update, context: ContextTypes.DEFAULT_TYPE
             f"▪️ مدت زمان: {plan_days} روز\n"
             f"▪️ تعداد کاربر: نامحدود\n\n"
             f"🔗 لینک اشتراک:\n{caption_text}\n\n"
-            f"🔖 کد پیگیری: {order_code}\n"
+            f"🔖 کد سفارش: {custom_code}\n"
             f"📅 تاریخ انقضا: {expire_date}"
         )
         await context.bot.send_photo(chat_id=target, photo=photo, caption=user_caption[:1024], parse_mode="HTML")
@@ -549,7 +541,7 @@ async def handle_admin_config(update: Update, context: ContextTypes.DEFAULT_TYPE
         context.user_data['target_plan'] = None
         context.user_data['target_days'] = None
         context.user_data['order_id'] = None
-        context.user_data['target_order_code'] = None
+        context.user_data['admin_order_code'] = None
     except Exception as e:
         print(f"Error in handle_admin_config: {e}")
         await update.message.reply_text(f"❌ خطا در ارسال کانفیگ: {e}")
@@ -836,12 +828,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "days": days, "price_toman": total, "price_rial": total * 10,
                 "plan_type": plan_type, "custom_gb": gb
             }
-            context.user_data['order_code'] = generate_order_code()
             context.user_data['buy_step'] = 'username'
             await update.message.reply_text(
                 f"✅ <b>حجم انتخابی: {gb} گیگ</b>\n"
-                f"💰 مبلغ: <code>{total:,} تومان</code>\n"
-                f"🔖 کد پیگیری: <code>{context.user_data['order_code']}</code>\n\n"
+                f"💰 مبلغ: <code>{total:,} تومان</code>\n\n"
                 f"نام کاربری اشتراک خود را انتخاب کنید:",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("🎲 ساخت خودکار نام کاربری", callback_data="auto_username")],
@@ -862,16 +852,26 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await show_invoice(update, context)
         return
 
+    if is_admin and context.user_data.get('waiting_for_admin_code'):
+        custom_code = text.strip()
+        if not custom_code:
+            await update.message.reply_text("❌ کد سفارش نمی‌تواند خالی باشد. دوباره وارد کنید:")
+            return
+        context.user_data['admin_order_code'] = custom_code
+        context.user_data['waiting_for_admin_code'] = False
+        await update.message.reply_text("✅ کد سفارش ذخیره شد.\n\n👇 حالا عکس QR را با کپشن (لینک کانفیگ) بفرستید:")
+        return
+
     if is_admin and context.user_data.get('target_user'):
         target = context.user_data['target_user']
         username = context.user_data.get('target_username')
         plan_name = context.user_data.get('target_plan')
         plan_days = context.user_data.get('target_days', 30)
         order_id = context.user_data.get('order_id')
-        order_code = context.user_data.get('target_order_code', '---')
+        custom_code = context.user_data.get('admin_order_code', '')
         expire_date = (datetime.datetime.now() + datetime.timedelta(days=plan_days)).strftime("%Y-%m-%d")
         await context.bot.send_message(chat_id=target,
-            text=f"🎉 <b>اشتراک شما فعال شد!</b>\n\n🔖 <b>کد پیگیری:</b> <code>{order_code}</code>\n📦 <b>پلن:</b> {plan_name}\n📅 <b>تاریخ انقضا:</b> {expire_date}\n\n🔗 <b>کانفیگ:</b>\n<code>{text}</code>",
+            text=f"🎉 <b>اشتراک شما فعال شد!</b>\n\n📦 <b>پلن:</b> {plan_name}\n📅 <b>تاریخ انقضا:</b> {expire_date}\n\n🔗 <b>کانفیگ:</b>\n<code>{text}</code>\n\n🔖 کد سفارش: {custom_code}",
             parse_mode="HTML")
         db_execute("UPDATE users SET username = %s, plan = %s, config = %s, status = %s, expire_date = %s WHERE user_id = %s",
                    (username, plan_name, text, 'active', expire_date, target))
@@ -883,7 +883,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data['target_plan'] = None
         context.user_data['target_days'] = None
         context.user_data['order_id'] = None
-        context.user_data['target_order_code'] = None
+        context.user_data['admin_order_code'] = None
         return
 
     if is_admin and context.user_data.get('waiting_for_reason'):
@@ -976,7 +976,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ui = db_fetchone("SELECT tg_username FROM users WHERE user_id = %s", (o['user_id'],))
                 tgu = ui['tg_username'] if ui else 'ندارد'
                 msg = (f"🔎 <b>جزئیات سفارش #{o['id']}</b>\n\n👤 <b>کاربر:</b>\n▪️ یوزرنیم: @{tgu}\n▪️ آیدی: <code>{o['user_id']}</code>\n\n"
-                       f"🧾 <b>سفارش:</b>\n🔖 کد پیگیری: <code>{o['order_code'] or '---'}</code>\n▪️ پلن: {o['plan_name']}\n▪️ نام کاربری سرویس: <code>{o['service_username']}</code>\n▪️ وضعیت: {o['status']}\n")
+                       f"🧾 <b>سفارش:</b>\n▪️ پلن: {o['plan_name']}\n▪️ نام کاربری سرویس: <code>{o['service_username']}</code>\n▪️ وضعیت: {o['status']}\n")
                 if o['receipt_photo_id']:
                     await context.bot.send_photo(chat_id=update.effective_user.id, photo=o['receipt_photo_id'], caption=msg, parse_mode="HTML")
                 else:
@@ -1075,16 +1075,16 @@ async def admin_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
         db_execute("DELETE FROM pending_orders WHERE id = %s", (oid,))
     elif q.data.startswith("approve_order_"):
         oid = int(q.data.split("_")[2])
-        o = db_fetchone("SELECT user_id, service_username, plan_name, plan_days, order_code FROM pending_orders WHERE id = %s", (oid,))
+        o = db_fetchone("SELECT user_id, service_username, plan_name, plan_days FROM pending_orders WHERE id = %s", (oid,))
         if o:
-            await safe_edit_message(q, "✅ تایید شد. حالا عکس QR + کپشن (لینک کانفیگ) را بفرستید:")
+            await safe_edit_message(q, "✅ تایید شد.")
             context.user_data['target_user'] = o['user_id']
             context.user_data['target_username'] = o['service_username']
             context.user_data['target_plan'] = o['plan_name']
             context.user_data['target_days'] = o['plan_days']
             context.user_data['order_id'] = oid
-            context.user_data['target_order_code'] = o['order_code'] or '---'
-            await context.bot.send_message(chat_id=update.effective_user.id, text="👇 حالا عکس QR را با کپشن (لینک کانفیگ) بفرستید:")
+            context.user_data['waiting_for_admin_code'] = True
+            await context.bot.send_message(chat_id=update.effective_user.id, text="🔖 لطفاً کد سفارش (کدی که به مشتری می‌دهید) را بفرستید:")
     elif q.data.startswith("reject_order_"):
         oid = int(q.data.split("_")[2])
         o = db_fetchone("SELECT user_id FROM pending_orders WHERE id = %s", (oid,))
