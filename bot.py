@@ -48,6 +48,7 @@ cur.execute('''CREATE TABLE IF NOT EXISTS sales (id SERIAL PRIMARY KEY, user_id 
 cur.execute('''CREATE TABLE IF NOT EXISTS pending_orders (id SERIAL PRIMARY KEY, order_code TEXT, user_id BIGINT, service_username TEXT, plan_name TEXT, plan_days INTEGER, type TEXT, charge_amount INTEGER DEFAULT 0, receipt_photo_id TEXT, status TEXT DEFAULT 'pending')''')
 cur.execute('''CREATE TABLE IF NOT EXISTS plans (plan_key TEXT PRIMARY KEY, name TEXT, days INTEGER, price_toman INTEGER, price_rial INTEGER, plan_type TEXT DEFAULT 'vpn', active INTEGER DEFAULT 1)''')
 cur.execute('''CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)''')
+cur.execute('''CREATE TABLE IF NOT EXISTS broadcast_logs (id SERIAL PRIMARY KEY, message_id BIGINT, user_id BIGINT, sent_at TEXT)''')
 
 cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS order_code TEXT")
 cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS plan_days INTEGER")
@@ -565,12 +566,34 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (f"👑 <b>پنل مدیریت Vexora</b>\n\n📊 <b>آمار کلی:</b>\n👥 کل کاربران: <code>{total:,}</code> نفر\n✅ کاربران فعال: <code>{active:,}</code> نفر\n💰 کل فروش: <code>{total_sales:,} تومان</code>\n👑 تعداد ادمین‌ها: <code>{total_admins}</code> نفر\n")
     keyboard = [
         [InlineKeyboardButton("👥 لیست ادمین‌ها", callback_data="admin_list_admins"), InlineKeyboardButton("➕ افزودن ادمین", callback_data="admin_add_admin")],
-        [InlineKeyboardButton("📢 پیام همگانی", callback_data="admin_broadcast"), InlineKeyboardButton("🔍 جستجوی کاربر", callback_data="admin_search")],
-        [InlineKeyboardButton("🔎 پیگیری سفارش", callback_data="admin_track_order"), InlineKeyboardButton("💰 مدیریت کیف پول", callback_data="admin_wallet_manage")],
-        [InlineKeyboardButton("💲 مدیریت قیمت‌ها", callback_data="admin_price_menu"), InlineKeyboardButton("🚫 بن کردن کاربر", callback_data="admin_ban_user")],
-        [InlineKeyboardButton("✅ آنبن کردن کاربر", callback_data="admin_unban_user")]
+        [InlineKeyboardButton("📢 پیام همگانی", callback_data="admin_broadcast"), InlineKeyboardButton("🗑 حذف آخرین پیام همگانی", callback_data="admin_broadcast_delete")],
+        [InlineKeyboardButton("🔍 جستجوی کاربر", callback_data="admin_search"), InlineKeyboardButton("🔎 پیگیری سفارش", callback_data="admin_track_order")],
+        [InlineKeyboardButton("💰 مدیریت کیف پول", callback_data="admin_wallet_manage"), InlineKeyboardButton("💲 مدیریت قیمت‌ها", callback_data="admin_price_menu")],
+        [InlineKeyboardButton("🚫 بن کردن کاربر", callback_data="admin_ban_user"), InlineKeyboardButton("✅ آنبن کردن کاربر", callback_data="admin_unban_user")]
     ]
     await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+
+async def delete_last_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    await q.answer()
+    rows = db_fetchall("SELECT * FROM broadcast_logs")
+    if not rows:
+        await q.edit_message_text("⚠️ هیچ پیام همگانی‌ای برای حذف وجود ندارد.")
+        return
+    # آخرین batch (آخرین پیام همگانی) رو پیدا کن
+    last_batch = max(r['sent_at'] for r in rows)
+    last_rows = [r for r in rows if r['sent_at'] == last_batch]
+    deleted = 0
+    failed = 0
+    for r in last_rows:
+        try:
+            await context.bot.delete_message(chat_id=r['user_id'], message_id=r['message_id'])
+            deleted += 1
+        except Exception as e:
+            print(f"Delete failed for {r['user_id']}: {e}")
+            failed += 1
+        db_execute("DELETE FROM broadcast_logs WHERE id = %s", (r['id'],))
+    await q.edit_message_text(f"✅ حذف شد:\n▪️ موفق: {deleted}\n▪️ ناموفق (شاید بیشتر از ۴۸ ساعت گذشته): {failed}", parse_mode="HTML")
 
 async def admin_price_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
@@ -677,6 +700,8 @@ async def admin_panel_actions(update: Update, context: ContextTypes.DEFAULT_TYPE
     elif q.data == "admin_broadcast":
         await q.edit_message_text("📢 متن پیام همگانی را بفرستید:", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]))
         context.user_data['admin_broadcasting'] = True
+    elif q.data == "admin_broadcast_delete":
+        await delete_last_broadcast(update, context)
     elif q.data == "admin_search":
         await q.edit_message_text("🔍 لطفاً آیدی عددی یا یوزرنیم (با @) کاربر را بفرستید:", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 بازگشت به پنل", callback_data="admin_back")]]))
         context.user_data['admin_searching'] = True
@@ -1038,9 +1063,12 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_admin and context.user_data.get('admin_broadcasting'):
         users = db_fetchall("SELECT user_id FROM users")
         count = 0
+        sent_at = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         for u in users:
             try:
-                await context.bot.send_message(chat_id=u['user_id'], text=text)
+                msg = await context.bot.send_message(chat_id=u['user_id'], text=text)
+                db_execute("INSERT INTO broadcast_logs (message_id, user_id, sent_at) VALUES (%s,%s,%s)",
+                           (msg.message_id, u['user_id'], sent_at))
                 count += 1
             except: pass
         await update.message.reply_text(f"✅ پیام همگانی به {count} نفر ارسال شد.")
