@@ -41,6 +41,7 @@ def db_fetchall(query, params=()):
     finally:
         db_pool.putconn(conn)
 
+# --- ساخت جداول ---
 conn = db_pool.getconn(); cur = conn.cursor()
 cur.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, tg_username TEXT, username TEXT, plan TEXT, config TEXT, status TEXT, balance INTEGER DEFAULT 0, expire_date TEXT, is_banned INTEGER DEFAULT 0)''')
 cur.execute('''CREATE TABLE IF NOT EXISTS admins (user_id BIGINT PRIMARY KEY)''')
@@ -48,6 +49,17 @@ cur.execute('''CREATE TABLE IF NOT EXISTS sales (id SERIAL PRIMARY KEY, user_id 
 cur.execute('''CREATE TABLE IF NOT EXISTS pending_orders (id SERIAL PRIMARY KEY, order_code TEXT, user_id BIGINT, service_username TEXT, plan_name TEXT, plan_days INTEGER, type TEXT, charge_amount INTEGER DEFAULT 0, receipt_photo_id TEXT, status TEXT DEFAULT 'pending')''')
 cur.execute('''CREATE TABLE IF NOT EXISTS plans (plan_key TEXT PRIMARY KEY, name TEXT, days INTEGER, price_toman INTEGER, price_rial INTEGER, plan_type TEXT DEFAULT 'vpn', active INTEGER DEFAULT 1)''')
 cur.execute('''CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)''')
+
+# --- اضافه کردن ستون‌های جدید به جداول موجود (مهم!) ---
+cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS order_code TEXT")
+cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS plan_days INTEGER")
+cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS type TEXT")
+cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS charge_amount INTEGER DEFAULT 0")
+cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS receipt_photo_id TEXT")
+cur.execute("ALTER TABLE pending_orders ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending'")
+cur.execute("ALTER TABLE plans ADD COLUMN IF NOT EXISTS plan_type TEXT DEFAULT 'vpn'")
+cur.execute("ALTER TABLE plans ADD COLUMN IF NOT EXISTS active INTEGER DEFAULT 1")
+
 conn.commit()
 cur.execute("UPDATE users SET balance = 0 WHERE balance IS NULL"); conn.commit()
 cur.execute("INSERT INTO admins (user_id) VALUES (%s) ON CONFLICT (user_id) DO NOTHING", (ADMIN_ID,)); conn.commit()
@@ -139,6 +151,7 @@ FAQ_MESSAGE = """
 ✅ امکان بازگشت وجه در صورت حل نشدن مشکل از سمت ما وجود دارد.
 """
 
+# --- منوی اصلی: دکمه گیمینگ حذف شد ---
 def get_main_keyboard():
     return ReplyKeyboardMarkup([
         ["🛒 خرید اشتراک", "🔄 تمدید اشتراک"],
@@ -301,6 +314,13 @@ async def invoice_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def ask_payment_method(update: Update, context: ContextTypes.DEFAULT_TYPE, is_message=False):
     user_id = update.effective_user.id
     plan = context.user_data.get('selected_plan')
+    if not plan:
+        msg = "❌ خطا: پلن انتخاب نشده. لطفاً دوباره از منوی خرید اقدام کنید."
+        if is_message:
+            await update.message.reply_text(msg)
+        else:
+            await update.callback_query.edit_message_text(msg)
+        return
     r = db_fetchone("SELECT balance FROM users WHERE user_id = %s", (user_id,))
     bal = r['balance'] if r and r['balance'] is not None else 0
     if bal > 0:
@@ -322,7 +342,10 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
     try:
         if q.data == "pay_wallet":
             user_id = update.effective_user.id
-            plan = context.user_data['selected_plan']
+            plan = context.user_data.get('selected_plan')
+            if not plan:
+                await q.edit_message_text("❌ خطا: پلن انتخاب نشده. لطفاً دوباره از منوی خرید اقدام کنید.")
+                return
             username = context.user_data.get('username', 'تمدید')
             order_code = context.user_data.get('order_code', generate_order_code())
             r = db_fetchone("SELECT balance FROM users WHERE user_id = %s", (user_id,))
@@ -361,7 +384,14 @@ async def payment_method_selected(update: Update, context: ContextTypes.DEFAULT_
 
 async def process_card_payment(update: Update, context: ContextTypes.DEFAULT_TYPE, is_message=False):
     try:
-        plan = context.user_data['selected_plan']
+        plan = context.user_data.get('selected_plan')
+        if not plan:
+            msg = "❌ خطا: پلن انتخاب نشده. لطفاً دوباره از منوی خرید اقدام کنید."
+            if is_message:
+                await update.message.reply_text(msg)
+            else:
+                await update.callback_query.edit_message_text(msg)
+            return
         username = context.user_data.get('username', 'تمدید')
         order_code = context.user_data.get('order_code', '---')
         context.user_data['buy_step'] = 'payment'
